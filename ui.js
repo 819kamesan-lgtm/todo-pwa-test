@@ -546,6 +546,81 @@ function uact(a, id, v, b) {
   }
   else if (a === 'nto') { t.notifyTo = v; render(); }
 }
+/* ---- 複数選択してグループに入れる ---- */
+(function () {
+  var st = document.createElement('style');
+  st.textContent = '.hi button.selb{width:auto;padding:0 12px;font-size:15px;font-weight:700;color:#0F766E}.r.sel{background:#E6F2EF}.selbar{position:fixed;left:0;right:0;bottom:0;max-width:520px;margin:0 auto;display:flex;gap:8px;align-items:center;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #CFCCC2;z-index:30}.selbar span{flex:1;font-weight:600;font-size:15px}.selbar button{height:48px;border-radius:12px;border:0;padding:0 16px;font-size:15px;font-weight:700}.selbar .p{background:#0F766E;color:#fff}.selbar .p:disabled{opacity:.4}.selbar .s{background:#E8E6DE;color:#1F2328}.selov{position:fixed;left:0;right:0;top:0;bottom:0;background:rgba(0,0,0,.4);z-index:40;display:flex;align-items:flex-end;justify-content:center}.selsh{width:100%;max-width:520px;background:#fff;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-height:70vh;overflow:auto}.selsh h2{font-size:17px;margin:0 0 8px}.selsh p{color:#5B636B;font-size:14px}.selg{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;border:0;background:transparent;text-align:left;font-size:16px;border-bottom:1px solid #EEECE4;padding:0 4px}.selg i{width:14px;height:14px;border-radius:50%;display:inline-block;flex:none}';
+  document.head.appendChild(st);
+  var _hm = headMain;
+  headMain = function () {
+    var h = _hm();
+    if (S.view !== 'list' && S.view !== 'group') return h;
+    if (S.sel) {
+      var n = Object.keys(S.sel).length;
+      return '<div class="hd"><h1>' + n + '件選択中</h1><div class="hi"><button class="selb" data-u="selcancel">キャンセル</button></div></div>' + h.slice(h.indexOf('<div class="sg3">'));
+    }
+    return h.replace('<div class="hi">', '<div class="hi"><button class="selb" data-u="selmode">選択</button>');
+  };
+  var _ab = addBlock;
+  addBlock = function () { return S.sel ? '' : _ab(); };
+  var _rw = rowU;
+  rowU = function (t, o) {
+    if (!S.sel || (o && o.showDone)) return _rw(t, o);
+    var on = !!S.sel[t.id];
+    var h = _rw(Object.assign({}, t, { subtasks: [] }), o);
+    h = h.split('data-u="done"').join('data-u="selt"').split('data-u="open"').join('data-u="selt"');
+    h = h.replace('<span class="cc"></span>', on ? '<span class="cc on">' + ic('check', 14, 3.5) + '</span>' : '<span class="cc"></span>');
+    if (on) h = h.replace('<div class="r" ', '<div class="r sel" ');
+    return h;
+  };
+  function selExtra() {
+    if (!S.me || !S.sel || (S.view !== 'list' && S.view !== 'group')) return;
+    var app = document.getElementById('app'); if (!app) return;
+    var n = Object.keys(S.sel).length;
+    var h = '<div style="height:88px"></div><div class="selbar"><span>' + n + '件選択中</span><button class="s" data-u="selall">すべて</button><button class="p" data-u="selgroup"' + (n ? '' : ' disabled') + '>グループに入れる</button></div>';
+    if (S.gpick) {
+      h += '<div class="selov" data-u="selclose"><div class="selsh" data-u="selnop"><h2>' + n + '件をグループに入れる</h2>' +
+        (S.groups.length ? S.groups.map(function (g) { return '<button class="selg" data-u="selpick" data-id="' + esc(g.id) + '"><i style="background:' + GC[g.color] + '"></i>' + esc(g.name) + '</button>'; }).join('') : '<p>グループがありません。「グループ別」画面で作成できます。</p>') +
+        '<button class="selg" data-u="selclose" style="justify-content:center;color:#5B636B">キャンセル</button></div></div>';
+    }
+    app.insertAdjacentHTML('beforeend', h);
+  }
+  var _rd = render;
+  render = function () { _rd(); selExtra(); };
+  function selApply(gid) {
+    var g = grp(gid); if (!g || !S.sel) return;
+    var ids = Object.keys(S.sel), added = 0;
+    ids.forEach(function (id) {
+      var t = findTask(id);
+      if (!t || t.done) return;
+      t.groups = t.groups || [];
+      if (t.groups.indexOf(gid) >= 0) return;
+      t.groups = t.groups.concat([gid]); added++;
+      enqueue('upsert', { task: { id: t.id, title: t.title, due: t.due, assignee: t.assignee, private: t.private, repeat: t.repeat || null, groups: t.groups, subtasks: t.subtasks || [], notify: t.notify || [], notifyTo: t.notifyTo || 'assignee' } }).catch(failOp('保存できませんでした'));
+    });
+    S.sel = null; S.gpick = false; saveCache(); render();
+    toast(added + '件を「' + g.name + '」に入れました' + (ids.length > added ? '（' + (ids.length - added) + '件は追加済み）' : ''));
+  }
+  var _ua = uact;
+  uact = function (a, id, v, b) {
+    if (a === 'selmode') { S.sel = {}; S.gpick = false; render(); return; }
+    if (a === 'selcancel') { S.sel = null; S.gpick = false; render(); return; }
+    if (a === 'selt') { if (S.sel) { if (S.sel[id]) delete S.sel[id]; else S.sel[id] = true; render(); } return; }
+    if (a === 'selall') {
+      if (!S.sel) return;
+      var vis = S.tasks.filter(function (t) { return !t.done && visible(t); });
+      var all = vis.length && vis.every(function (t) { return S.sel[t.id]; });
+      S.sel = {}; if (!all) vis.forEach(function (t) { S.sel[t.id] = true; });
+      render(); return;
+    }
+    if (a === 'selgroup') { if (S.sel && Object.keys(S.sel).length) { S.gpick = true; render(); } return; }
+    if (a === 'selclose') { S.gpick = false; render(); return; }
+    if (a === 'selnop') return;
+    if (a === 'selpick') { selApply(id); return; }
+    if (a === 'nav' || (a === 'tab' && v === 'cal')) { S.sel = null; S.gpick = false; }
+    return _ua(a, id, v, b);
+  };
+})();
 document.addEventListener('click', function (e) {
   var b = e.target.closest('[data-u]'); if (!b) return;
   uact(b.getAttribute('data-u'), b.getAttribute('data-id'), b.getAttribute('data-v'), b);
