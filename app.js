@@ -383,14 +383,14 @@ function calView() {
   var c = S.cal, a = pd(c.anchor), map = calMap(), todayS = ymd(new Date()), h = '', title;
   h += '<div class="seg"><button data-act="cmode" data-v="month" class="' + (c.mode === 'month' ? 'on' : '') + '">月</button><button data-act="cmode" data-v="week" class="' + (c.mode === 'week' ? 'on' : '') + '">週</button>' +
     '<span style="flex:1"></span><button data-act="filter" data-v="all" class="' + (S.filter === 'all' ? 'on' : '') + '">すべて</button><button data-act="filter" data-v="mine" class="' + (S.filter === 'mine' ? 'on' : '') + '">自分の担当</button></div>';
-  var ws = new Date(a); ws.setDate(a.getDate() - a.getDay());
+  var ws = new Date(a); ws.setDate(a.getDate() - ((a.getDay() + 6) % 7));
   if (c.mode === 'month') title = a.getFullYear() + '年' + (a.getMonth() + 1) + '月';
   else { var we = new Date(ws); we.setDate(ws.getDate() + 6); title = dayLabel(ws) + ' 〜 ' + dayLabel(we); }
   h += '<div class="calnav"><button data-act="cprev" aria-label="前">‹</button><b>' + title + '</b><button data-act="cnext" aria-label="次">›</button><button class="t" data-act="ctoday">今日</button></div>';
   if (c.mode === 'month') {
     var first = new Date(a.getFullYear(), a.getMonth(), 1), len = new Date(a.getFullYear(), a.getMonth() + 1, 0).getDate();
-    var rows = Math.ceil((first.getDay() + len) / 7), start = new Date(first); start.setDate(1 - first.getDay());
-    h += '<div class="cgrid">' + WD.map(function (n, i) { return '<div class="cw' + (i === 0 ? ' su' : i === 6 ? ' sa' : '') + '">' + n + '</div>'; }).join('');
+    var off = (first.getDay() + 6) % 7, rows = Math.ceil((off + len) / 7), start = new Date(first); start.setDate(1 - off);
+    h += '<div class="cgrid">' + [1, 2, 3, 4, 5, 6, 0].map(function (i) { return '<div class="cw' + (i === 0 ? ' su' : i === 6 ? ' sa' : '') + '">' + WD[i] + '</div>'; }).join('');
     for (var i = 0; i < rows * 7; i++) {
       var d = new Date(start); d.setDate(start.getDate() + i);
       var k = ymd(d), items = map[k] || [];
