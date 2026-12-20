@@ -360,6 +360,66 @@ function groupedHtml() {
   if (none.length) { any = true; h += sec('グループなし', '', none); }
   return any ? h : h + '<div class="empty">タスクはありません。</div>';
 }
+S.cal = { mode: 'month', anchor: ymd(new Date()), sel: ymd(new Date()) };
+(function () {
+  var st = document.createElement('style');
+  st.textContent = '.calnav{display:flex;align-items:center;gap:6px;padding:0 16px 8px}.calnav b{flex:1;text-align:center;font-size:17px}.calnav button{height:40px;min-width:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:18px}.calnav button.t{font-size:14px}' +
+    '.cgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;padding:0 12px}.cw{text-align:center;font-size:12px;color:var(--sub);padding:2px 0}.cw.su{color:var(--red)}.cw.sa{color:var(--blue)}' +
+    '.cd{height:54px;border:1px solid transparent;border-radius:8px;background:#fff;padding:3px 0 0;display:flex;flex-direction:column;align-items:center;font-size:14px}.cd.dim{opacity:.4}.cd.sel{border-color:var(--ink)}' +
+    '.cd .dn{width:24px;height:24px;line-height:24px;border-radius:50%}.cd.today .dn{background:var(--blue);color:#fff;font-weight:700}' +
+    '.cd .dots{display:flex;gap:2px;margin-top:3px;height:7px}.cd .dots i{width:6px;height:6px;border-radius:50%}' +
+    '.nothing{padding:10px 16px;color:var(--sub);font-size:14px}';
+  document.head.appendChild(st);
+})();
+function pd(s) { return new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); }
+function calMap() {
+  var m = {};
+  S.tasks.forEach(function (t) { if (t.done || !t.due || !visible(t)) return; var k = t.due.slice(0, 10); (m[k] = m[k] || []).push(t); });
+  Object.keys(m).forEach(function (k) { m[k].sort(byDue); });
+  return m;
+}
+function dayLabel(d) { return (d.getMonth() + 1) + '/' + d.getDate() + '(' + WD[d.getDay()] + ')'; }
+function calView() {
+  var c = S.cal, a = pd(c.anchor), map = calMap(), todayS = ymd(new Date()), h = '', title;
+  h += '<div class="seg"><button data-act="cmode" data-v="month" class="' + (c.mode === 'month' ? 'on' : '') + '">月</button><button data-act="cmode" data-v="week" class="' + (c.mode === 'week' ? 'on' : '') + '">週</button>' +
+    '<span style="flex:1"></span><button data-act="filter" data-v="all" class="' + (S.filter === 'all' ? 'on' : '') + '">すべて</button><button data-act="filter" data-v="mine" class="' + (S.filter === 'mine' ? 'on' : '') + '">自分の担当</button></div>';
+  var ws = new Date(a); ws.setDate(a.getDate() - a.getDay());
+  if (c.mode === 'month') title = a.getFullYear() + '年' + (a.getMonth() + 1) + '月';
+  else { var we = new Date(ws); we.setDate(ws.getDate() + 6); title = dayLabel(ws) + ' 〜 ' + dayLabel(we); }
+  h += '<div class="calnav"><button data-act="cprev" aria-label="前">‹</button><b>' + title + '</b><button data-act="cnext" aria-label="次">›</button><button class="t" data-act="ctoday">今日</button></div>';
+  if (c.mode === 'month') {
+    var first = new Date(a.getFullYear(), a.getMonth(), 1), len = new Date(a.getFullYear(), a.getMonth() + 1, 0).getDate();
+    var rows = Math.ceil((first.getDay() + len) / 7), start = new Date(first); start.setDate(1 - first.getDay());
+    h += '<div class="cgrid">' + WD.map(function (n, i) { return '<div class="cw' + (i === 0 ? ' su' : i === 6 ? ' sa' : '') + '">' + n + '</div>'; }).join('');
+    for (var i = 0; i < rows * 7; i++) {
+      var d = new Date(start); d.setDate(start.getDate() + i);
+      var k = ymd(d), items = map[k] || [];
+      var dots = items.slice(0, 4).map(function (t) { var g = (t.groups || []).map(grp).filter(Boolean)[0]; return '<i style="background:' + (g ? GC[g.color] : '#5B636B') + '"></i>'; }).join('');
+      h += '<button class="cd' + (d.getMonth() !== a.getMonth() ? ' dim' : '') + (k === todayS ? ' today' : '') + (k === c.sel ? ' sel' : '') + '" data-act="cday" data-v="' + k + '"><span class="dn">' + d.getDate() + '</span><span class="dots">' + dots + '</span></button>';
+    }
+    h += '</div>';
+    var si = map[c.sel] || [];
+    h += '<div class="sec">' + dayLabel(pd(c.sel)) + '（' + si.length + '件）</div>';
+    h += si.length ? '<div class="list">' + si.map(function (t) { return rowHtml(t); }).join('') + '</div>' : '<div class="nothing">この日の予定はありません</div>';
+  } else {
+    for (var j = 0; j < 7; j++) {
+      var dd = new Date(ws); dd.setDate(ws.getDate() + j);
+      var kk = ymd(dd), its = map[kk] || [];
+      h += '<div class="sec' + (kk === todayS ? '" style="color:var(--blue)' : '') + '">' + dayLabel(dd) + (kk === todayS ? ' ・今日' : '') + '</div>';
+      h += its.length ? '<div class="list">' + its.map(function (t) { return rowHtml(t); }).join('') + '</div>' : '<div class="nothing">予定なし</div>';
+    }
+  }
+  return h;
+}
+function calMove(dir) {
+  var c = S.cal, a = pd(c.anchor);
+  if (c.mode === 'month') {
+    var n = new Date(a.getFullYear(), a.getMonth() + dir, 1), now = new Date();
+    c.anchor = ymd(n);
+    c.sel = (n.getFullYear() === now.getFullYear() && n.getMonth() === now.getMonth()) ? ymd(now) : ymd(n);
+  } else { a.setDate(a.getDate() + 7 * dir); c.anchor = ymd(a); c.sel = c.anchor; }
+  render();
+}
 function groupsView() {
   var h = '<div class="sec">グループ</div>';
   if (!S.groups.length) h += '<div class="empty">グループはまだありません。</div>';
@@ -482,10 +542,10 @@ function render() {
       '<button class="btn" data-act="login">' + (S.busy ? '確認中…' : 'はじめる') + '</button></div>' + (S.toast ? '<div class="toast">' + esc(S.toast) + '</div>' : '');
     return;
   }
-  var titles = { list: 'ToDo', groups: 'グループ', done: '完了済み', members: '家族と共有' };
-  var body = S.view === 'list' ? listView() : S.view === 'groups' ? groupsView() : S.view === 'done' ? doneView() : membersView();
+  var titles = { list: 'ToDo', cal: 'カレンダー', groups: 'グループ', done: '完了済み', members: '家族と共有' };
+  var body = S.view === 'list' ? listView() : S.view === 'cal' ? calView() : S.view === 'groups' ? groupsView() : S.view === 'done' ? doneView() : membersView();
   app.innerHTML = '<header><h1>' + titles[S.view] + '</h1></header>' + body +
-    '<nav>' + [['list', '一覧'], ['groups', 'グループ'], ['done', '完了済み'], ['members', '家族']].map(function (n) {
+    '<nav>' + [['list', '一覧'], ['cal', 'カレンダー'], ['groups', 'グループ'], ['done', '完了済み'], ['members', '家族']].map(function (n) {
       return '<button data-act="nav" data-v="' + n[0] + '" class="' + (S.view === n[0] ? 'on' : '') + '">' + n[1] + '</button>';
     }).join('') + '</nav>' + sheetHtml() + (S.toast ? '<div class="toast">' + esc(S.toast) + '</div>' : '');
   var el2 = document.getElementById('newtitle'); if (el2 && keep) el2.value = keep;
@@ -508,6 +568,11 @@ document.addEventListener('click', function (e) {
   else if (a === 'rmmember') removeMember(id);
   else if (a === 'logout') logout();
   else if (a === 'gview') { S.gview = v; render(); }
+  else if (a === 'cmode') { S.cal.mode = v; S.cal.anchor = S.cal.sel; render(); }
+  else if (a === 'cprev') calMove(-1);
+  else if (a === 'cnext') calMove(1);
+  else if (a === 'ctoday') { S.cal.anchor = S.cal.sel = ymd(new Date()); render(); }
+  else if (a === 'cday') { S.cal.sel = v; S.cal.anchor = v; render(); }
   else if (a === 'sub') toggleSub(id, b.getAttribute('data-sid'));
   else if (a === 'addsub') addSub();
   else if (a === 'promote') promoteSub(parseInt(v, 10));
