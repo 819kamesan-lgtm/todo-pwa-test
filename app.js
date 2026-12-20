@@ -202,6 +202,18 @@ function addSub() {
   S.sheet.newsub = ''; render();
   var e = document.getElementById('f-newsub'); if (e) e.focus();
 }
+function promoteSub(i) {
+  syncSheet();
+  var t = S.sheet.t, s = (t.subtasks || [])[i], real = findTask(t.id);
+  if (!s || !real || !s.title.trim()) return;
+  var nt = { id: uuid(), title: s.title.trim(), due: null, assignee: real.assignee || S.me.id, private: !!real.private, done: false, doneAt: null, createdAt: new Date().toISOString(), createdBy: S.me.id, repeat: null, groups: (real.groups || []).slice(), subtasks: [] };
+  S.tasks.push(nt);
+  t.subtasks.splice(i, 1);
+  real.subtasks = (real.subtasks || []).filter(function (x) { return x.id !== s.id; });
+  saveCache(); toast('タスクに格上げしました');
+  enqueue('upsert', { task: { id: nt.id, title: nt.title, assignee: nt.assignee, private: nt.private, groups: nt.groups, subtasks: [] } }).catch(failOp('格上げできませんでした'));
+  enqueue('upsert', { task: { id: real.id, title: real.title, due: real.due, assignee: real.assignee, private: real.private, repeat: real.repeat || null, groups: real.groups || [], subtasks: real.subtasks } }).catch(failOp('格上げできませんでした'));
+}
 function openSheet(id) {
   var t = null; for (var i = 0; i < S.tasks.length; i++) if (S.tasks[i].id === id) t = S.tasks[i];
   if (!t) return;
@@ -447,8 +459,8 @@ function sheetHtml() {
     '<label class="f">タスク名</label><input type="text" id="f-title" value="' + esc(t.title) + '">' +
     '<label class="f">期限（日付と時刻。どちらも空にできます）</label><div class="two"><input type="date" id="f-date" value="' + esc(d) + '"><input type="time" id="f-time" value="' + esc(tm) + '"></div>' +
     repeatHtml(t) +
-    '<label class="f">サブタスク</label>' + (t.subtasks || []).map(function (x, i) {
-      return '<div class="subedit"><input type="text" id="sub-' + i + '" value="' + esc(x.title) + '"><button type="button" data-act="delsub" data-v="' + i + '" aria-label="削除">✕</button></div>';
+    '<label class="f">サブタスク（↑で独立したタスクに格上げ）</label>' + (t.subtasks || []).map(function (x, i) {
+      return '<div class="subedit"><input type="text" id="sub-' + i + '" value="' + esc(x.title) + '"><button type="button" data-act="promote" data-v="' + i + '" aria-label="タスクに格上げ" style="color:var(--blue);font-size:20px">↑</button><button type="button" data-act="delsub" data-v="' + i + '" aria-label="削除">✕</button></div>';
     }).join('') + '<div class="subedit"><input type="text" id="f-newsub" placeholder="サブタスクを追加" value="' + esc(s.newsub || '') + '"><button type="button" data-act="addsub" style="color:var(--blue);font-size:22px" aria-label="追加">＋</button></div>' +
     '<label class="f">グループ</label>' + (S.groups.length ? '<div class="chips">' + S.groups.map(function (g) {
       var on = (t.groups || []).indexOf(g.id) >= 0;
@@ -498,6 +510,7 @@ document.addEventListener('click', function (e) {
   else if (a === 'gview') { S.gview = v; render(); }
   else if (a === 'sub') toggleSub(id, b.getAttribute('data-sid'));
   else if (a === 'addsub') addSub();
+  else if (a === 'promote') promoteSub(parseInt(v, 10));
   else if (a === 'delsub') { syncSheet(); S.sheet.t.subtasks.splice(parseInt(v, 10), 1); render(); }
   else if (a === 'gtoggle') {
     syncSheet();
