@@ -70,13 +70,13 @@ function rowU(t, o) {
     var subs = t.subtasks || [];
     if (subs.length) parts.push('サブタスク ' + subs.filter(function (s) { return s.done; }).length + '/' + subs.length);
     if (t.notify && t.notify.length) parts.push('通知' + t.notify.length + '件');
-    if (t.memo) parts.push('メモあり');
     if (o.gid) {
       var others = (t.groups || []).filter(function (id) { return id !== o.gid; }).map(grp).filter(Boolean).map(function (g) { return g.name; });
       if (others.length) parts.push('他のグループ: ' + others.join('・'));
     }
   }
   var meta = parts.length ? '<div class="rm' + (over ? ' over' : '') + '">' + esc(parts.join(' ・ ')) + '</div>' : '';
+  if (t.memo) meta += '<div class="rmemo">' + esc(t.memo) + '</div>';
   var chk = t.done ? '<span class="cc on">' + ic('check', 14, 3.5) + '</span>' : '<span class="cc"></span>';
   var right = o.showDone ? '<button class="undo" data-u="done" data-id="' + esc(t.id) + '">元に戻す</button>' :
     '<span class="ra">' + (t.private ? '<span class="lk" aria-label="自分だけ">' + ic('lock', 16) + '</span>' : '') + (t.assignee ? '<span class="av2">' + esc(selfInitial(t.assignee)) + '</span>' : '') + '</span>';
@@ -661,4 +661,4 @@ document.addEventListener('keydown', function (e) {
 });
 render();
 
-(function(){var st=document.createElement('style');st.textContent='.ta{display:block;width:100%;min-height:96px;border:1px solid #CFCCC2;border-radius:12px;padding:10px 14px;font-size:16px;font-family:inherit;line-height:1.5;resize:vertical;background:#fff;color:#1F2328}.icg{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.ico{height:44px;border:1px solid #CFCCC2;border-radius:12px;background:#fff;font-size:22px;padding:0}.ico.auto{font-size:12px;color:#3E454C}.ico.on{border:2px solid #0F766E;background:#E6F3F1}.av2,.av3{overflow:hidden;line-height:1}.av2{font-size:15px}.av3{font-size:18px}';document.head.appendChild(st);})();
+(function(){var st=document.createElement('style');st.textContent='.ta{display:block;width:100%;min-height:96px;border:1px solid #CFCCC2;border-radius:12px;padding:10px 14px;font-size:16px;font-family:inherit;line-height:1.5;resize:vertical;background:#fff;color:#1F2328}.icg{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.ico{height:44px;border:1px solid #CFCCC2;border-radius:12px;background:#fff;font-size:22px;padding:0}.ico.auto{font-size:12px;color:#3E454C}.ico.on{border:2px solid #0F766E;background:#E6F3F1}.av2,.av3{overflow:hidden;line-height:1}.av2{font-size:15px}.av3{font-size:18px}.rmemo{font-size:13px;line-height:1.4;color:#3E454C;white-space:pre-wrap;word-break:break-word;margin-top:2px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}';document.head.appendChild(st);})();
