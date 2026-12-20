@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ToDo試験</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1D5FBF">
+<style>
+body{font-family:-apple-system,sans-serif;margin:0;padding:16px;font-size:16px;line-height:1.5}
+h1{font-size:20px;margin:0 0 12px}
+label{display:block;font-size:13px;color:#555;margin-top:12px}
+input{width:100%;box-sizing:border-box;padding:10px;font-size:16px;border:1px solid #bbb;border-radius:8px}
+button{padding:12px 14px;margin:8px 8px 0 0;font-size:16px;border:0;border-radius:8px;background:#1D5FBF;color:#fff}
+pre{background:#f3f4f6;padding:10px;border-radius:8px;white-space:pre-wrap;word-break:break-all;min-height:80px}
+</style>
+</head>
+<body>
+<h1>ToDo 通信試験</h1>
+<p id="mode"></p>
+<label>ウェブアプリのURL</label>
+<input id="url" value="https://script.google.com/macros/s/AKfycbwbLA48XbVexc7t7C1JdutFPpu26H6A7RWu_Fqzkv4Ch-lsjrVxFFbXKjJTWmxveLTH/exec">
+<label>合言葉</label>
+<input id="token" type="password" autocomplete="off">
+<label>タスク名</label>
+<input id="title" value="試験タスク">
+<div>
+<button id="b1">時刻を取得</button>
+<button id="b2">保存</button>
+<button id="b3">読み込み</button>
+<button id="b4">メール送信</button>
+</div>
+<pre id="out">ここに結果が出ます</pre>
+<script>
+const $=i=>document.getElementById(i);
+$('mode').textContent = (navigator.standalone ? 'ホーム画面から起動中' : 'ブラウザで表示中');
+try{ $('token').value = localStorage.getItem('tk')||''; }catch(e){}
+async function call(action,data){
+  const t0=performance.now();
+  try{
+    let r;
+    if(action==='ping'){ r=await fetch($('url').value); }
+    else{
+      try{ localStorage.setItem('tk',$('token').value); }catch(e){}
+      r=await fetch($('url').value,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+        body:JSON.stringify({token:$('token').value,action,data})});
+    }
+    const j=await r.json();
+    $('out').textContent=Math.round(performance.now()-t0)+'ms\n'+JSON.stringify(j,null,1);
+  }catch(e){ $('out').textContent='エラー: '+e; }
+}
+$('b1').onclick=()=>call('ping');
+$('b2').onclick=()=>call('save',{tasks:[{id:Date.now(),title:$('title').value,done:false}]});
+$('b3').onclick=()=>call('load');
+$('b4').onclick=()=>call('mail');
+</script>
+</body>
+</html>
