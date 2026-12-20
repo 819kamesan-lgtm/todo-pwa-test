@@ -47,7 +47,7 @@ function logout() { S.token = ''; S.me = null; try { localStorage.removeItem('to
 function addTask() {
   var inp = document.getElementById('newtitle');
   var title = inp.value.trim(); if (!title) return;
-  var t = { id: 'tmp' + Date.now(), title: title, due: null, assignee: S.me.id, private: false, done: false, doneAt: null };
+  var t = { id: 'tmp' + Date.now(), _pending: true, title: title, due: null, assignee: S.me.id, private: false, done: false, doneAt: null };
   S.tasks.push(t); inp.value = ''; render();
   api('upsert', { task: { title: title, assignee: S.me.id, private: false } }).then(function (j) {
     for (var i = 0; i < S.tasks.length; i++) if (S.tasks[i].id === t.id) S.tasks[i] = j.task;
@@ -56,7 +56,8 @@ function addTask() {
 }
 function toggleDone(id) {
   var t = null; for (var i = 0; i < S.tasks.length; i++) if (S.tasks[i].id === id) t = S.tasks[i];
-  if (!t || String(id).indexOf('tmp') === 0) return;
+  if (!t) return;
+  if (t._pending) { toast('保存中です。少し待ってから、もう一度押してください'); return; }
   var special = !!(t.repeat || t.repeatOf);
   t.done = !t.done; t.doneAt = t.done ? new Date().toISOString() : null; render();
   api('complete', { id: id, done: t.done, today: ymd(new Date()) }).then(function (j) {
@@ -70,6 +71,7 @@ function toggleDone(id) {
 function openSheet(id) {
   var t = null; for (var i = 0; i < S.tasks.length; i++) if (S.tasks[i].id === id) t = S.tasks[i];
   if (!t) return;
+  if (t._pending) { toast('保存中です。少し待ってから、もう一度押してください'); return; }
   S.sheet = { type: 'task', t: JSON.parse(JSON.stringify(t)) }; render();
 }
 function defRep(u, due) {
