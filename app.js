@@ -1,5 +1,5 @@
 var API = 'https://script.google.com/macros/s/AKfycbwbLA48XbVexc7t7C1JdutFPpu26H6A7RWu_Fqzkv4Ch-lsjrVxFFbXKjJTWmxveLTH/exec';
-var S = { token: '', me: null, tasks: [], members: [], view: 'list', filter: 'all', doneRange: 'all', sheet: null, toast: '', busy: false, loginErr: '' };
+var S = { token: '', me: null, tasks: [], members: [], groups: [], gview: 'due', view: 'list', filter: 'all', doneRange: 'all', sheet: null, toast: '', busy: false, loginErr: '' };
 try { S.token = localStorage.getItem('todo_token') || ''; } catch (e) {}
 
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -15,6 +15,26 @@ function fmtDue(t) {
   if (hasTime(t)) s += ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   return s;
 }
+var GC = ['#C62828', '#C2410C', '#A16207', '#5F7F0E', '#2E7D4F', '#0F766E', '#0E7490', '#1D5FBF', '#4338CA', '#7E3FBF', '#BE185D', '#5B636B'];
+var GN = ['レッド', 'オレンジ', 'アンバー', 'ライム', 'グリーン', 'ティール', 'シアン', 'ブルー', 'インディゴ', 'パープル', 'ピンク', 'グレー'];
+function grp(id) { for (var i = 0; i < S.groups.length; i++) if (S.groups[i].id === id) return S.groups[i]; return null; }
+function gdot(c) { return '<i class="gdot" style="background:' + (GC[c] || GC[11]) + '"></i>'; }
+function byDue(a, b) { var x = dueDate(a), y = dueDate(b); return (x ? x.getTime() : 9e15) - (y ? y.getTime() : 9e15); }
+(function () {
+  var st = document.createElement('style');
+  st.textContent = '.tg{border-bottom:1px solid var(--line)}.tg:last-child{border-bottom:0}.tg .row{border-bottom:0}' +
+    '.srow{display:flex;align-items:center;gap:8px;padding:0 12px 6px 60px;font-size:15px}' +
+    '.schk{width:40px;height:36px;margin-left:-8px;flex:none;border:0;background:transparent;display:flex;align-items:center;justify-content:center}' +
+    '.schk i{width:20px;height:20px;border-radius:50%;border:2px solid var(--sub);display:flex;align-items:center;justify-content:center;font-style:normal;color:#fff;font-size:12px}' +
+    '.schk.done i{background:var(--green);border-color:var(--green)}.sdone{color:var(--sub);text-decoration:line-through}' +
+    '.gdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:baseline}' +
+    '.gc{display:inline-block;margin-left:8px;white-space:nowrap}' +
+    '.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}.chips button{height:36px;padding:0 12px;border:1px solid var(--line);border-radius:18px;background:#fff;font-size:14px}.chips button.on{border-color:var(--ink);background:#EFEDE6;font-weight:700}' +
+    '.swatch{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:6px}.swatch button{height:44px;border-radius:50%;border:3px solid transparent;padding:0;color:#fff;font-size:18px}.swatch button.on{border-color:var(--ink);box-shadow:inset 0 0 0 2px #fff}' +
+    '.subedit{display:flex;gap:6px;margin-top:6px}.subedit input{flex:1;min-width:0}.subedit button{width:48px;height:48px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--red)}' +
+    '.link{height:44px;border:0;background:transparent;color:var(--blue);font-weight:700;padding:0}';
+  document.head.appendChild(st);
+})();
 function member(id) { for (var i = 0; i < S.members.length; i++) if (S.members[i].id === id) return S.members[i]; return null; }
 function initial(id) { var m = member(id); return m ? m.name.charAt(0) : '?'; }
 function toast(msg) { S.toast = msg; render(); setTimeout(function () { if (S.toast === msg) { S.toast = ''; render(); } }, 3000); }
@@ -37,13 +57,13 @@ function uuid() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
 }
 function saveCache() {
-  try { localStorage.setItem('todo_cache', JSON.stringify({ me: S.me, tasks: S.tasks, members: S.members })); } catch (e) {}
+  try { localStorage.setItem('todo_cache', JSON.stringify({ me: S.me, tasks: S.tasks, members: S.members, groups: S.groups })); } catch (e) {}
 }
 function load(silent, force) {
   if (silent && !force && pendingN > 0) return Promise.resolve();
   return enqueue('load').then(function (j) {
     if (pendingN > 1 && !force) return;
-    S.me = j.me; S.tasks = j.tasks; S.members = j.members; S.loginErr = '';
+    S.me = j.me; S.tasks = j.tasks; S.members = j.members; S.groups = j.groups || []; S.loginErr = '';
     saveCache(); render();
   }).catch(function (e) {
     if (e.code === 'auth') { S.me = null; S.loginErr = '合言葉が正しくありません。'; try { localStorage.removeItem('todo_cache'); } catch (x) {} render(); }
@@ -119,9 +139,10 @@ function toggleDone(id) {
   var t = findTask(id); if (!t) return;
   var now = new Date();
   if (!t.done && t.repeat && t.due) {
-    var hist = Object.assign({}, t, { id: uuid(), repeat: null, done: true, doneAt: now.toISOString(), repeatOf: t.id });
+    var hist = Object.assign({}, t, { id: uuid(), repeat: null, done: true, doneAt: now.toISOString(), repeatOf: t.id, subtasks: (t.subtasks || []).map(function (s) { return { id: s.id, title: s.title, done: true }; }) });
     S.tasks.push(hist);
     t.due = nextDue(t.due, t.repeat, ymd(now));
+    t.subtasks = (t.subtasks || []).map(function (s) { return { id: s.id, title: s.title, done: false }; });
     render(); saveCache();
     toast('完了しました。次は ' + fmtDue(t) + ' です');
     enqueue('complete', { id: id, done: true, today: ymd(now), histId: hist.id }).catch(failOp('更新できませんでした'));
@@ -138,8 +159,48 @@ function toggleDone(id) {
     }
   }
   t.done = !t.done; t.doneAt = t.done ? now.toISOString() : null;
+  (t.subtasks || []).forEach(function (s) { s.done = t.done; });
   render(); saveCache();
   enqueue('complete', { id: id, done: t.done, today: ymd(now) }).catch(failOp('更新できませんでした'));
+}
+function toggleSub(id, sid) {
+  var t = findTask(id); if (!t || t.done) return;
+  var s = (t.subtasks || []).filter(function (x) { return x.id === sid; })[0]; if (!s) return;
+  s.done = !s.done; render(); saveCache();
+  enqueue('subtask', { id: id, sid: sid, done: s.done }).catch(failOp('更新できませんでした'));
+  if (s.done && t.subtasks.every(function (x) { return x.done; })) toggleDone(id);
+}
+function openGroup(id) {
+  var g = id ? grp(id) : null;
+  S.sheet = { type: 'group', g: g ? { id: g.id, name: g.name, color: g.color, isNew: false } : { id: uuid(), name: '', color: 7, isNew: true } };
+  render();
+}
+function syncGroup() { var e = document.getElementById('g-name'); if (e && S.sheet && S.sheet.type === 'group') S.sheet.g.name = e.value; }
+function saveGroup() {
+  syncGroup();
+  var g = S.sheet.g, name = g.name.trim();
+  if (!name) { toast('グループ名を入れてください'); return; }
+  var ex = grp(g.id);
+  if (ex) { ex.name = name; ex.color = g.color; } else S.groups.push({ id: g.id, name: name, color: g.color });
+  S.sheet = null; render(); saveCache();
+  enqueue('group_save', { group: { id: g.id, name: name, color: g.color } }).catch(failOp('保存できませんでした'));
+}
+function deleteGroup() {
+  var id = S.sheet.g.id;
+  if (!confirm('このグループを削除します。タスクは残ります。よろしいですか。')) return;
+  S.sheet = null;
+  S.groups = S.groups.filter(function (x) { return x.id !== id; });
+  S.tasks.forEach(function (t) { t.groups = (t.groups || []).filter(function (x) { return x !== id; }); });
+  render(); saveCache();
+  enqueue('group_remove', { id: id }).catch(failOp('削除できませんでした'));
+}
+function addSub() {
+  syncSheet();
+  var t = S.sheet.t, n = (S.sheet.newsub || '').trim();
+  if (!n) return;
+  t.subtasks = (t.subtasks || []).concat([{ id: uuid(), title: n, done: false }]);
+  S.sheet.newsub = ''; render();
+  var e = document.getElementById('f-newsub'); if (e) e.focus();
 }
 function openSheet(id) {
   var t = null; for (var i = 0; i < S.tasks.length; i++) if (S.tasks[i].id === id) t = S.tasks[i];
@@ -160,6 +221,8 @@ function syncSheet() {
   t.due = d ? (tm ? d + 'T' + tm : d) : null;
   t.assignee = g('f-assignee').value;
   t.private = g('f-private').checked;
+  (t.subtasks || []).forEach(function (s, i) { var e = g('sub-' + i); if (e) s.title = e.value; });
+  if (g('f-newsub')) S.sheet.newsub = g('f-newsub').value;
   var u = g('f-rep').value;
   if (u === 'none') { t.repeat = null; return; }
   var same = t.repeat && t.repeat.unit === u;
@@ -195,9 +258,13 @@ function saveSheet() {
   t.title = t.title.trim();
   if (!t.title) { toast('タスク名を入れてください'); return; }
   if (t.repeat && !t.due) { toast('繰り返しには期限の日付が必要です'); return; }
-  var payload = { id: t.id, title: t.title, due: t.due, assignee: t.assignee, private: t.private, repeat: t.repeat || null };
+  var ns = (S.sheet.newsub || '').trim();
+  if (ns) t.subtasks = (t.subtasks || []).concat([{ id: uuid(), title: ns, done: false }]);
+  t.subtasks = (t.subtasks || []).map(function (s) { return { id: s.id, title: s.title.trim(), done: !!s.done }; }).filter(function (s) { return s.title; });
+  t.groups = (t.groups || []).filter(function (id) { return grp(id); });
+  var payload = { id: t.id, title: t.title, due: t.due, assignee: t.assignee, private: t.private, repeat: t.repeat || null, groups: t.groups, subtasks: t.subtasks };
   var local = findTask(t.id);
-  if (local) Object.assign(local, { title: t.title, due: t.due, assignee: t.private ? S.me.id : t.assignee, private: t.private, repeat: t.repeat || null });
+  if (local) Object.assign(local, { title: t.title, due: t.due, assignee: t.private ? S.me.id : t.assignee, private: t.private, repeat: t.repeat || null, groups: t.groups, subtasks: t.subtasks });
   S.sheet = null; render(); saveCache();
   enqueue('upsert', { task: payload }).catch(failOp('保存できませんでした'));
 }
@@ -227,9 +294,16 @@ function rowHtml(t, showDone) {
   var due = fmtDue(t);
   if (t.repeat) due += (due ? ' ・' : '') + '🔁 ' + repText(t.repeat);
   if (showDone && t.doneAt) due = '完了 ' + (function (x) { return (x.getMonth() + 1) + '/' + x.getDate() + ' ' + pad(x.getHours()) + ':' + pad(x.getMinutes()); })(new Date(t.doneAt));
-  return '<div class="row"><button class="chk' + (t.done ? ' done' : '') + '" data-act="done" data-id="' + esc(t.id) + '" aria-label="' + (t.done ? '未完了に戻す' : '完了にする') + '"><i>' + (t.done ? '✓' : '') + '</i></button>' +
+  var subs = t.subtasks || [], sd = subs.filter(function (s) { return s.done; }).length;
+  var extra = (t.groups || []).map(function (id) { var g = grp(id); return g ? '<span class="gc">' + gdot(g.color) + esc(g.name) + '</span>' : ''; }).join('') +
+    (subs.length ? '<span class="gc">☑ ' + sd + '/' + subs.length + '</span>' : '');
+  var h = '<div class="tg"><div class="row"><button class="chk' + (t.done ? ' done' : '') + '" data-act="done" data-id="' + esc(t.id) + '" aria-label="' + (t.done ? '未完了に戻す' : '完了にする') + '"><i>' + (t.done ? '✓' : '') + '</i></button>' +
     '<button class="body" data-act="open" data-id="' + esc(t.id) + '"><span class="title">' + esc(t.title) + '</span>' +
-    '<span class="meta' + (over ? ' over' : '') + '">' + m + esc(due) + '</span></button></div>';
+    '<span class="meta' + (over ? ' over' : '') + '">' + m + esc(due) + extra + '</span></button></div>';
+  if (!showDone && !t.done) subs.forEach(function (s) {
+    h += '<div class="srow"><button class="schk' + (s.done ? ' done' : '') + '" data-act="sub" data-id="' + esc(t.id) + '" data-sid="' + esc(s.id) + '" aria-label="サブタスク"><i>' + (s.done ? '✓' : '') + '</i></button><span class="' + (s.done ? 'sdone' : '') + '">' + esc(s.title) + '</span></div>';
+  });
+  return h + '</div>';
 }
 function visible(t) { return S.filter === 'all' || t.assignee === S.me.id || t.private; }
 
@@ -249,6 +323,8 @@ function listView() {
   var names = [['over', '期限切れ', 'over'], ['today', '今日', ''], ['week', '今週', ''], ['later', 'それ以降', ''], ['none', '期限なし', '']];
   var h = '<div class="add"><input id="newtitle" placeholder="タスクを追加" enterkeyhint="done" autocomplete="off"><button class="btn" data-act="add">追加</button></div>';
   h += '<div class="seg"><button data-act="filter" data-v="all" class="' + (S.filter === 'all' ? 'on' : '') + '">すべて</button><button data-act="filter" data-v="mine" class="' + (S.filter === 'mine' ? 'on' : '') + '">自分の担当</button></div>';
+  h += '<div class="seg"><button data-act="gview" data-v="due" class="' + (S.gview === 'due' ? 'on' : '') + '">期限別</button><button data-act="gview" data-v="group" class="' + (S.gview === 'group' ? 'on' : '') + '">グループ別</button></div>';
+  if (S.gview === 'group') return h + groupedHtml();
   var any = false;
   names.forEach(function (n) {
     var arr = g[n[0]]; if (!arr.length) return; any = true;
@@ -256,6 +332,35 @@ function listView() {
     h += '<div class="sec ' + n[2] + '">' + n[1] + '（' + arr.length + '）</div><div class="list">' + arr.map(function (t) { return rowHtml(t); }).join('') + '</div>';
   });
   if (!any) h += '<div class="empty">タスクはありません。上の欄から追加できます。</div>';
+  return h;
+}
+function groupedHtml() {
+  var items = S.tasks.filter(function (t) { return !t.done && visible(t); }), h = '', any = false;
+  function sec(label, dot, arr) {
+    arr.sort(byDue);
+    return '<div class="sec">' + dot + esc(label) + '（' + arr.length + '）</div><div class="list">' + arr.map(function (t) { return rowHtml(t); }).join('') + '</div>';
+  }
+  S.groups.forEach(function (g) {
+    var arr = items.filter(function (t) { return (t.groups || []).indexOf(g.id) >= 0; });
+    if (arr.length) { any = true; h += sec(g.name, gdot(g.color), arr); }
+  });
+  var none = items.filter(function (t) { return !(t.groups || []).some(function (id) { return grp(id); }); });
+  if (none.length) { any = true; h += sec('グループなし', '', none); }
+  return any ? h : h + '<div class="empty">タスクはありません。</div>';
+}
+function groupsView() {
+  var h = '<div class="sec">グループ</div>';
+  if (!S.groups.length) h += '<div class="empty">グループはまだありません。</div>';
+  else {
+    h += '<div class="list">';
+    S.groups.forEach(function (g) {
+      var n = S.tasks.filter(function (t) { return !t.done && visible(t) && (t.groups || []).indexOf(g.id) >= 0; }).length;
+      h += '<div class="row"><button class="body" style="padding:14px 16px" data-act="gedit" data-id="' + esc(g.id) + '"><span class="title">' + gdot(g.color) + esc(g.name) + '</span><span class="meta">未完了 ' + n + '件</span></button></div>';
+    });
+    h += '</div>';
+  }
+  h += '<div style="padding:16px"><button class="btn" style="width:100%" data-act="gnew">グループを追加</button></div>';
+  h += '<div class="note">1つのタスクを複数のグループに入れられます。タスクの編集画面でグループを選びます。</div>';
   return h;
 }
 function doneView() {
@@ -325,6 +430,16 @@ function sheetHtml() {
   if (s.type === 'token') {
     return '<div class="sheet-bg"><div class="sheet"><h2>' + esc(s.name) + 'さんの合言葉</h2><p style="font-size:14px;color:var(--sub);margin:0">この画面を閉じると、二度と表示できません。家族に伝えてください。</p><div class="tok">' + esc(s.token) + '</div><div class="acts"><button class="btn" data-act="closesheet">閉じる</button></div></div></div>';
   }
+  if (s.type === 'group') {
+    var g = s.g;
+    return '<div class="sheet-bg" data-act="bg"><div class="sheet"><h2>' + (g.isNew ? 'グループを追加' : 'グループの編集') + '</h2>' +
+      '<label class="f">グループ名</label><input type="text" id="g-name" value="' + esc(g.name) + '" placeholder="例: 家事">' +
+      '<label class="f">色（' + GN[g.color] + '）</label><div class="swatch">' + GC.map(function (c, i) {
+        return '<button type="button" data-act="gcolor" data-v="' + i + '" class="' + (g.color === i ? 'on' : '') + '" style="background:' + c + '" aria-label="' + GN[i] + '">' + (g.color === i ? '✓' : '') + '</button>';
+      }).join('') + '</div>' +
+      '<div class="acts"><button class="btn ghost" data-act="closesheet">キャンセル</button><button class="btn" data-act="gsave">保存</button></div>' +
+      (g.isNew ? '' : '<div class="acts"><button class="btn danger" data-act="gdel">グループを削除（タスクは残ります）</button></div>') + '</div></div>';
+  }
   var t = s.t, d = '', tm = '';
   if (t.due) { d = t.due.slice(0, 10); tm = t.due.length > 10 ? t.due.slice(11, 16) : ''; }
   var opts = S.members.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === (t.assignee || S.me.id) ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('');
@@ -332,6 +447,13 @@ function sheetHtml() {
     '<label class="f">タスク名</label><input type="text" id="f-title" value="' + esc(t.title) + '">' +
     '<label class="f">期限（日付と時刻。どちらも空にできます）</label><div class="two"><input type="date" id="f-date" value="' + esc(d) + '"><input type="time" id="f-time" value="' + esc(tm) + '"></div>' +
     repeatHtml(t) +
+    '<label class="f">サブタスク</label>' + (t.subtasks || []).map(function (x, i) {
+      return '<div class="subedit"><input type="text" id="sub-' + i + '" value="' + esc(x.title) + '"><button type="button" data-act="delsub" data-v="' + i + '" aria-label="削除">✕</button></div>';
+    }).join('') + '<div class="subedit"><input type="text" id="f-newsub" placeholder="サブタスクを追加" value="' + esc(s.newsub || '') + '"><button type="button" data-act="addsub" style="color:var(--blue);font-size:22px" aria-label="追加">＋</button></div>' +
+    '<label class="f">グループ</label>' + (S.groups.length ? '<div class="chips">' + S.groups.map(function (g) {
+      var on = (t.groups || []).indexOf(g.id) >= 0;
+      return '<button type="button" data-act="gtoggle" data-id="' + esc(g.id) + '" class="' + (on ? 'on' : '') + '">' + gdot(g.color) + esc(g.name) + '</button>';
+    }).join('') + '</div>' : '<div class="meta">グループは「グループ」タブで作れます</div>') +
     '<label class="f">担当者</label><select id="f-assignee">' + opts + '</select>' +
     '<label class="sw"><input type="checkbox" id="f-private"' + (t.private ? ' checked' : '') + '>自分だけに表示（非公開）</label>' +
     '<div class="acts"><button class="btn ghost" data-act="closesheet">キャンセル</button><button class="btn" data-act="save">保存</button></div>' +
@@ -348,10 +470,10 @@ function render() {
       '<button class="btn" data-act="login">' + (S.busy ? '確認中…' : 'はじめる') + '</button></div>' + (S.toast ? '<div class="toast">' + esc(S.toast) + '</div>' : '');
     return;
   }
-  var titles = { list: 'ToDo', done: '完了済み', members: '家族と共有' };
-  var body = S.view === 'list' ? listView() : S.view === 'done' ? doneView() : membersView();
+  var titles = { list: 'ToDo', groups: 'グループ', done: '完了済み', members: '家族と共有' };
+  var body = S.view === 'list' ? listView() : S.view === 'groups' ? groupsView() : S.view === 'done' ? doneView() : membersView();
   app.innerHTML = '<header><h1>' + titles[S.view] + '</h1></header>' + body +
-    '<nav>' + [['list', '一覧'], ['done', '完了済み'], ['members', '家族']].map(function (n) {
+    '<nav>' + [['list', '一覧'], ['groups', 'グループ'], ['done', '完了済み'], ['members', '家族']].map(function (n) {
       return '<button data-act="nav" data-v="' + n[0] + '" class="' + (S.view === n[0] ? 'on' : '') + '">' + n[1] + '</button>';
     }).join('') + '</nav>' + sheetHtml() + (S.toast ? '<div class="toast">' + esc(S.toast) + '</div>' : '');
   var el2 = document.getElementById('newtitle'); if (el2 && keep) el2.value = keep;
@@ -373,6 +495,21 @@ document.addEventListener('click', function (e) {
   else if (a === 'addmember') addMember();
   else if (a === 'rmmember') removeMember(id);
   else if (a === 'logout') logout();
+  else if (a === 'gview') { S.gview = v; render(); }
+  else if (a === 'sub') toggleSub(id, b.getAttribute('data-sid'));
+  else if (a === 'addsub') addSub();
+  else if (a === 'delsub') { syncSheet(); S.sheet.t.subtasks.splice(parseInt(v, 10), 1); render(); }
+  else if (a === 'gtoggle') {
+    syncSheet();
+    var gl = S.sheet.t.groups = S.sheet.t.groups || [], gi = gl.indexOf(id);
+    if (gi >= 0) gl.splice(gi, 1); else gl.push(id);
+    render();
+  }
+  else if (a === 'gnew') openGroup(null);
+  else if (a === 'gedit') openGroup(id);
+  else if (a === 'gcolor') { syncGroup(); S.sheet.g.color = parseInt(v, 10); render(); }
+  else if (a === 'gsave') saveGroup();
+  else if (a === 'gdel') deleteGroup();
   else if (a === 'wd') {
     syncSheet();
     var r = S.sheet.t.repeat, w = parseInt(v, 10), i = r.weekdays.indexOf(w);
@@ -387,6 +524,8 @@ document.addEventListener('keydown', function (e) {
   if (e.key !== 'Enter') return;
   if (e.target.id === 'newtitle') addTask();
   if (e.target.id === 'tok') login();
+  if (e.target.id === 'f-newsub') { e.preventDefault(); addSub(); }
+  if (e.target.id === 'g-name') saveGroup();
 });
 document.addEventListener('visibilitychange', function () { if (!document.hidden && S.me && !S.sheet) load(true); });
 setInterval(function () { if (!document.hidden && S.me && !S.sheet) load(true); }, 60000);
@@ -394,7 +533,7 @@ render();
 if (S.token) {
   try {
     var c = JSON.parse(localStorage.getItem('todo_cache') || 'null');
-    if (c && c.me) { S.me = c.me; S.tasks = c.tasks || []; S.members = c.members || []; }
+    if (c && c.me) { S.me = c.me; S.tasks = c.tasks || []; S.members = c.members || []; S.groups = c.groups || []; }
   } catch (e) {}
   if (!S.me) S.busy = true;
   render();
