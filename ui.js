@@ -275,7 +275,7 @@ function taskPage() {
     '</div>';
   var left = isNew ? hb('cancel', 'close', '閉じる') : hb('back', 'back', '戻る（保存）');
   var right = isNew ? '<span class="sp44"></span>' : hb('del', 'trash', '削除');
-  var foot = isNew ? '<button class="btn" data-u="save">追加する</button>' : '<button class="btn ghost" data-u="finish">このタスクを完了にする</button>';
+  var foot = isNew ? '<button class="btn" data-u="save">追加する</button>' : '<button class="btn" data-u="back">保存して一覧に戻る</button>';
   return pg(isNew ? 'タスクを追加' : 'タスクの詳細', left, right, body, foot);
 }
 function toggleSw(on, act) { return '<button class="sw2' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" data-u="' + act + '"><i></i></button>'; }
@@ -454,6 +454,17 @@ function setRepUnit(u) {
   if (t.repeat && t.repeat.unit === u) return;
   var keep = t.repeat ? t.repeat.fromCompletion : false;
   t.repeat = defRep(u, t.due); t.repeat.fromCompletion = keep;
+}
+
+function addSub() {
+  usync();
+  var t = S.sheet.t, n = (S.sheet.newsub || '').trim();
+  if (!n) return;
+  t.subtasks = (t.subtasks || []).concat([{ id: uuid(), title: n, done: false }]);
+  S.sheet.newsub = '';
+  var e = document.getElementById('f-newsub'); if (e) e.value = '';
+  render();
+  e = document.getElementById('f-newsub'); if (e) { e.value = ''; e.focus(); }
 }
 
 /* ---- 操作 ---- */
