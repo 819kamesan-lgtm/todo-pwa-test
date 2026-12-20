@@ -25,12 +25,28 @@ function api(action, extra) {
     .then(function (r) { return r.json(); })
     .then(function (j) { if (!j.ok) { var e = new Error(j.error || 'error'); e.code = j.error; throw e; } return j; });
 }
-function load(silent) {
-  return api('load').then(function (j) {
+var Q = Promise.resolve(), pendingN = 0;
+function enqueue(action, extra) {
+  pendingN++;
+  var p = Q.then(function () { return api(action, extra); });
+  Q = p.catch(function () {}).then(function () { pendingN--; });
+  return p;
+}
+function uuid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+}
+function saveCache() {
+  try { localStorage.setItem('todo_cache', JSON.stringify({ me: S.me, tasks: S.tasks, members: S.members })); } catch (e) {}
+}
+function load(silent, force) {
+  if (silent && !force && pendingN > 0) return Promise.resolve();
+  return enqueue('load').then(function (j) {
+    if (pendingN > 1 && !force) return;
     S.me = j.me; S.tasks = j.tasks; S.members = j.members; S.loginErr = '';
-    render();
+    saveCache(); render();
   }).catch(function (e) {
-    if (e.code === 'auth') { S.me = null; S.loginErr = '合言葉が正しくありません。'; render(); }
+    if (e.code === 'auth') { S.me = null; S.loginErr = '合言葉が正しくありません。'; try { localStorage.removeItem('todo_cache'); } catch (x) {} render(); }
     else if (!silent) { toast('読み込めませんでした: ' + e.message); }
   });
 }
@@ -42,36 +58,92 @@ function login() {
   S.busy = true; render();
   load().then(function () { S.busy = false; render(); });
 }
-function logout() { S.token = ''; S.me = null; try { localStorage.removeItem('todo_token'); } catch (e) {} render(); }
+function logout() { S.token = ''; S.me = null; try { localStorage.removeItem('todo_token'); localStorage.removeItem('todo_cache'); } catch (e) {} render(); }
 
+function parseD(s) { return Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); }
+function fmtD(ms) { var d = new Date(ms); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
+function dim(y, m) { return new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); }
+function addMon(ms, n) {
+  var d = new Date(ms), mm = d.getUTCMonth() + n;
+  var y = d.getUTCFullYear() + Math.floor(mm / 12), m = ((mm % 12) + 12) % 12;
+  return Date.UTC(y, m, Math.min(d.getUTCDate(), dim(y, m)));
+}
+function cands(D, r, n, k) {
+  var DAY = 86400000, d = new Date(D);
+  if (r.unit === 'day') return [D + k * n * DAY];
+  if (r.unit === 'week') {
+    var start = D - ((d.getUTCDay() + 6) % 7) * DAY;
+    var wds = r.weekdays.length ? r.weekdays : [d.getUTCDay()];
+    return wds.map(function (w) { return (w + 6) % 7; }).sort(function (a, b) { return a - b; })
+      .map(function (o) { return start + (k * n * 7 + o) * DAY; });
+  }
+  if (r.unit === 'year') return [addMon(D, 12 * n * k)];
+  var b = new Date(addMon(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1), n * k));
+  var y = b.getUTCFullYear(), m = b.getUTCMonth(), len = dim(y, m);
+  if (r.monthMode === 'last') return [Date.UTC(y, m, len)];
+  if (r.monthMode === 'nth') {
+    if (r.nth === -1) {
+      var lastDow = new Date(Date.UTC(y, m, len)).getUTCDay();
+      return [Date.UTC(y, m, len - ((lastDow - r.weekday + 7) % 7))];
+    }
+    var firstDow = new Date(Date.UTC(y, m, 1)).getUTCDay();
+    return [Date.UTC(y, m, 1 + ((r.weekday - firstDow + 7) % 7) + 7 * (r.nth - 1))];
+  }
+  return [Date.UTC(y, m, Math.min(r.monthDay, len))];
+}
+function nextDue(due, r, today) {
+  var DAY = 86400000, date = due.slice(0, 10), time = due.length > 10 ? due.slice(10) : '';
+  var D = parseD(date), T = parseD(today), n = r.interval, out = null;
+  if (r.fromCompletion) {
+    out = r.unit === 'day' ? T + n * DAY : r.unit === 'week' ? T + 7 * n * DAY : addMon(T, r.unit === 'month' ? n : 12 * n);
+  } else {
+    var ref = Math.max(D, T);
+    for (var k = 0; k < 3000 && out === null; k++) {
+      var cs = cands(D, r, n, k);
+      for (var i = 0; i < cs.length; i++) if (cs[i] > ref) { out = cs[i]; break; }
+    }
+  }
+  return out === null ? due : fmtD(out) + time;
+}
+function findTask(id) { for (var i = 0; i < S.tasks.length; i++) if (S.tasks[i].id === id) return S.tasks[i]; return null; }
+function failOp(msg) { return function (e) { toast(msg + ': ' + e.message); load(true, true); }; }
 function addTask() {
   var inp = document.getElementById('newtitle');
   var title = inp.value.trim(); if (!title) return;
-  var t = { id: 'tmp' + Date.now(), _pending: true, title: title, due: null, assignee: S.me.id, private: false, done: false, doneAt: null };
-  S.tasks.push(t); inp.value = ''; render();
-  api('upsert', { task: { title: title, assignee: S.me.id, private: false } }).then(function (j) {
-    for (var i = 0; i < S.tasks.length; i++) if (S.tasks[i].id === t.id) S.tasks[i] = j.task;
-    render();
-  }).catch(function (e) { toast('追加できませんでした: ' + e.message); load(true); });
+  var now = new Date().toISOString();
+  var t = { id: uuid(), title: title, due: null, assignee: S.me.id, private: false, done: false, doneAt: null, createdAt: now, createdBy: S.me.id, repeat: null };
+  S.tasks.push(t); inp.value = ''; render(); saveCache();
+  enqueue('upsert', { task: { id: t.id, title: title, assignee: S.me.id, private: false } }).catch(failOp('追加できませんでした'));
 }
 function toggleDone(id) {
-  var t = null; for (var i = 0; i < S.tasks.length; i++) if (S.tasks[i].id === id) t = S.tasks[i];
-  if (!t) return;
-  if (t._pending) { toast('保存中です。少し待ってから、もう一度押してください'); return; }
-  var special = !!(t.repeat || t.repeatOf);
-  t.done = !t.done; t.doneAt = t.done ? new Date().toISOString() : null; render();
-  api('complete', { id: id, done: t.done, today: ymd(new Date()) }).then(function (j) {
-    if (special) return load(true).then(function () {
-      if (j.history && j.task) toast('完了しました。次は ' + fmtDue(j.task) + ' です');
-      else if (j.removed) toast('元に戻しました');
-    });
-    Object.assign(t, j.task); render();
-  }).catch(function (e) { toast('更新できませんでした: ' + e.message); load(true); });
+  var t = findTask(id); if (!t) return;
+  var now = new Date();
+  if (!t.done && t.repeat && t.due) {
+    var hist = Object.assign({}, t, { id: uuid(), repeat: null, done: true, doneAt: now.toISOString(), repeatOf: t.id });
+    S.tasks.push(hist);
+    t.due = nextDue(t.due, t.repeat, ymd(now));
+    render(); saveCache();
+    toast('完了しました。次は ' + fmtDue(t) + ' です');
+    enqueue('complete', { id: id, done: true, today: ymd(now), histId: hist.id }).catch(failOp('更新できませんでした'));
+    return;
+  }
+  if (t.done && t.repeatOf) {
+    var o = findTask(t.repeatOf);
+    if (o && o.repeat) {
+      o.due = t.due;
+      S.tasks = S.tasks.filter(function (x) { return x.id !== t.id; });
+      render(); saveCache(); toast('元に戻しました');
+      enqueue('complete', { id: id, done: false }).catch(failOp('更新できませんでした'));
+      return;
+    }
+  }
+  t.done = !t.done; t.doneAt = t.done ? now.toISOString() : null;
+  render(); saveCache();
+  enqueue('complete', { id: id, done: t.done, today: ymd(now) }).catch(failOp('更新できませんでした'));
 }
 function openSheet(id) {
   var t = null; for (var i = 0; i < S.tasks.length; i++) if (S.tasks[i].id === id) t = S.tasks[i];
   if (!t) return;
-  if (t._pending) { toast('保存中です。少し待ってから、もう一度押してください'); return; }
   S.sheet = { type: 'task', t: JSON.parse(JSON.stringify(t)) }; render();
 }
 function defRep(u, due) {
@@ -124,26 +196,27 @@ function saveSheet() {
   if (!t.title) { toast('タスク名を入れてください'); return; }
   if (t.repeat && !t.due) { toast('繰り返しには期限の日付が必要です'); return; }
   var payload = { id: t.id, title: t.title, due: t.due, assignee: t.assignee, private: t.private, repeat: t.repeat || null };
-  S.sheet = null; render();
-  api('upsert', { task: payload }).then(function () { return load(true); })
-    .catch(function (e) { toast('保存できませんでした: ' + e.message); load(true); });
+  var local = findTask(t.id);
+  if (local) Object.assign(local, { title: t.title, due: t.due, assignee: t.private ? S.me.id : t.assignee, private: t.private, repeat: t.repeat || null });
+  S.sheet = null; render(); saveCache();
+  enqueue('upsert', { task: payload }).catch(failOp('保存できませんでした'));
 }
 function deleteTask() {
   var id = S.sheet.t.id; S.sheet = null;
-  S.tasks = S.tasks.filter(function (x) { return x.id !== id; }); render();
-  api('remove', { id: id }).catch(function (e) { toast('削除できませんでした: ' + e.message); load(true); });
+  S.tasks = S.tasks.filter(function (x) { return x.id !== id; }); render(); saveCache();
+  enqueue('remove', { id: id }).catch(failOp('削除できませんでした'));
 }
 function addMember() {
   var name = document.getElementById('m-name').value.trim();
   var email = document.getElementById('m-email').value.trim();
   if (!name) { toast('名前を入れてください'); return; }
-  api('member_add', { name: name, email: email }).then(function (j) {
-    S.sheet = { type: 'token', name: j.member.name, token: j.token }; return load(true);
+  enqueue('member_add', { name: name, email: email }).then(function (j) {
+    S.sheet = { type: 'token', name: j.member.name, token: j.token }; return load(true, true);
   }).catch(function (e) { toast('発行できませんでした: ' + e.message); });
 }
 function removeMember(id) {
   if (!confirm('このメンバーの合言葉を無効にします。よろしいですか。')) return;
-  api('member_remove', { id: id }).then(function () { return load(true); }).catch(function (e) { toast(e.message); });
+  enqueue('member_remove', { id: id }).then(function () { return load(true, true); }).catch(function (e) { toast(e.message); });
 }
 
 function rowHtml(t, showDone) {
@@ -318,4 +391,12 @@ document.addEventListener('keydown', function (e) {
 document.addEventListener('visibilitychange', function () { if (!document.hidden && S.me && !S.sheet) load(true); });
 setInterval(function () { if (!document.hidden && S.me && !S.sheet) load(true); }, 60000);
 render();
-if (S.token) { S.busy = true; render(); load().then(function () { S.busy = false; render(); }); }
+if (S.token) {
+  try {
+    var c = JSON.parse(localStorage.getItem('todo_cache') || 'null');
+    if (c && c.me) { S.me = c.me; S.tasks = c.tasks || []; S.members = c.members || []; }
+  } catch (e) {}
+  if (!S.me) S.busy = true;
+  render();
+  load().then(function () { S.busy = false; render(); });
+}
