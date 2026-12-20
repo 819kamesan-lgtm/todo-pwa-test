@@ -1,0 +1,8 @@
+{
+ "name": "ToDo試験",
+ "short_name": "ToDo試験",
+ "start_url": "./",
+ "display": "standalone",
+ "background_color": "#ffffff",
+ "theme_color": "#1D5FBF"
+}
