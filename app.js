@@ -163,6 +163,30 @@ function toggleDone(id) {
   render(); saveCache();
   enqueue('complete', { id: id, done: t.done, today: ymd(now) }).catch(failOp('更新できませんでした'));
 }
+var NP = [0, 10, 30, 60, 180, 1440, 2880, 10080];
+function nlabel(m) {
+  if (m === 0) return '期限の時刻';
+  if (m % 1440 === 0) return (m / 1440) + '日前';
+  if (m % 60 === 0) return (m / 60) + '時間前';
+  return m + '分前';
+}
+function notifyHtml(t) {
+  var sel = t.notify || [];
+  var all = NP.concat(sel.filter(function (x) { return NP.indexOf(x) < 0; })).sort(function (a, b) { return a - b; });
+  var h = '<label class="f">通知（メール）</label>';
+  if (!t.due) h += '<div class="meta" style="margin-bottom:4px">期限を入れると通知できます</div>';
+  h += '<div class="chips">' + all.map(function (m) {
+    return '<button type="button" data-act="ntoggle" data-v="' + m + '" class="' + (sel.indexOf(m) >= 0 ? 'on' : '') + '">' + nlabel(m) + '</button>';
+  }).join('') + '</div>';
+  h += '<div class="subedit"><input type="number" id="f-ncount" min="1" max="999" placeholder="数" style="flex:none;width:80px;height:48px;padding:0 12px;border:1px solid var(--line);border-radius:10px;font:inherit">' +
+    '<select id="f-nunit"><option value="1">分前</option><option value="60">時間前</option><option value="1440">日前</option></select>' +
+    '<button type="button" data-act="nadd" style="color:var(--blue);font-size:22px" aria-label="通知を追加">＋</button></div>';
+  if (sel.length) {
+    h += '<label class="f">通知の宛先</label><select id="f-nto"><option value="assignee"' + (t.notifyTo !== 'all' ? ' selected' : '') + '>担当者</option><option value="all"' + (t.notifyTo === 'all' ? ' selected' : '') + '>家族全員</option></select>';
+    h += '<div class="meta" style="margin-top:4px">自分だけに表示のタスクは、自分にだけ届きます。' + (t.due && t.due.length <= 10 ? '時刻がないときは、朝9:00を期限として計算します。' : '') + '</div>';
+  }
+  return h;
+}
 function toggleSub(id, sid) {
   var t = findTask(id); if (!t || t.done) return;
   var s = (t.subtasks || []).filter(function (x) { return x.id === sid; })[0]; if (!s) return;
@@ -235,6 +259,7 @@ function syncSheet() {
   t.private = g('f-private').checked;
   (t.subtasks || []).forEach(function (s, i) { var e = g('sub-' + i); if (e) s.title = e.value; });
   if (g('f-newsub')) S.sheet.newsub = g('f-newsub').value;
+  if (g('f-nto')) t.notifyTo = g('f-nto').value;
   var u = g('f-rep').value;
   if (u === 'none') { t.repeat = null; return; }
   var same = t.repeat && t.repeat.unit === u;
@@ -274,9 +299,9 @@ function saveSheet() {
   if (ns) t.subtasks = (t.subtasks || []).concat([{ id: uuid(), title: ns, done: false }]);
   t.subtasks = (t.subtasks || []).map(function (s) { return { id: s.id, title: s.title.trim(), done: !!s.done }; }).filter(function (s) { return s.title; });
   t.groups = (t.groups || []).filter(function (id) { return grp(id); });
-  var payload = { id: t.id, title: t.title, due: t.due, assignee: t.assignee, private: t.private, repeat: t.repeat || null, groups: t.groups, subtasks: t.subtasks };
+  var payload = { id: t.id, title: t.title, due: t.due, assignee: t.assignee, private: t.private, repeat: t.repeat || null, groups: t.groups, subtasks: t.subtasks, notify: t.notify || [], notifyTo: t.notifyTo || 'assignee' };
   var local = findTask(t.id);
-  if (local) Object.assign(local, { title: t.title, due: t.due, assignee: t.private ? S.me.id : t.assignee, private: t.private, repeat: t.repeat || null, groups: t.groups, subtasks: t.subtasks });
+  if (local) Object.assign(local, { title: t.title, due: t.due, assignee: t.private ? S.me.id : t.assignee, private: t.private, repeat: t.repeat || null, groups: t.groups, subtasks: t.subtasks, notify: t.notify || [], notifyTo: t.notifyTo || 'assignee' });
   S.sheet = null; render(); saveCache();
   enqueue('upsert', { task: payload }).catch(failOp('保存できませんでした'));
 }
@@ -305,6 +330,7 @@ function rowHtml(t, showDone) {
   else if (t.assignee) m += '<span class="av">' + esc(initial(t.assignee)) + '</span>';
   var due = fmtDue(t);
   if (t.repeat) due += (due ? ' ・' : '') + '🔁 ' + repText(t.repeat);
+  if (t.notify && t.notify.length && !t.done) due += ' 🔔';
   if (showDone && t.doneAt) due = '完了 ' + (function (x) { return (x.getMonth() + 1) + '/' + x.getDate() + ' ' + pad(x.getHours()) + ':' + pad(x.getMinutes()); })(new Date(t.doneAt));
   var subs = t.subtasks || [], sd = subs.filter(function (s) { return s.done; }).length;
   var extra = (t.groups || []).map(function (id) { var g = grp(id); return g ? '<span class="gc">' + gdot(g.color) + esc(g.name) + '</span>' : ''; }).join('') +
@@ -518,7 +544,7 @@ function sheetHtml() {
   return '<div class="sheet-bg" data-act="bg"><div class="sheet"><h2>タスクの編集</h2>' +
     '<label class="f">タスク名</label><input type="text" id="f-title" value="' + esc(t.title) + '">' +
     '<label class="f">期限（日付と時刻。どちらも空にできます）</label><div class="two"><input type="date" id="f-date" value="' + esc(d) + '"><input type="time" id="f-time" value="' + esc(tm) + '"></div>' +
-    repeatHtml(t) +
+    repeatHtml(t) + notifyHtml(t) +
     '<label class="f">サブタスク（↑で独立したタスクに格上げ）</label>' + (t.subtasks || []).map(function (x, i) {
       return '<div class="subedit"><input type="text" id="sub-' + i + '" value="' + esc(x.title) + '"><button type="button" data-act="promote" data-v="' + i + '" aria-label="タスクに格上げ" style="color:var(--blue);font-size:20px">↑</button><button type="button" data-act="delsub" data-v="' + i + '" aria-label="削除">✕</button></div>';
     }).join('') + '<div class="subedit"><input type="text" id="f-newsub" placeholder="サブタスクを追加" value="' + esc(s.newsub || '') + '"><button type="button" data-act="addsub" style="color:var(--blue);font-size:22px" aria-label="追加">＋</button></div>' +
@@ -575,6 +601,22 @@ document.addEventListener('click', function (e) {
   else if (a === 'cday') { S.cal.sel = v; S.cal.anchor = v; render(); }
   else if (a === 'sub') toggleSub(id, b.getAttribute('data-sid'));
   else if (a === 'addsub') addSub();
+  else if (a === 'ntoggle') {
+    syncSheet();
+    var nl = S.sheet.t.notify = S.sheet.t.notify || [], nm = parseInt(v, 10), ni = nl.indexOf(nm);
+    if (ni >= 0) nl.splice(ni, 1); else nl.push(nm);
+    nl.sort(function (x, y) { return x - y; }); render();
+  }
+  else if (a === 'nadd') {
+    syncSheet();
+    var cnt = parseInt(document.getElementById('f-ncount').value, 10), unit = parseInt(document.getElementById('f-nunit').value, 10);
+    if (!(cnt >= 1)) { toast('数を入れてください'); return; }
+    var mins = cnt * unit;
+    if (mins > 525600) { toast('長すぎます'); return; }
+    var nl2 = S.sheet.t.notify = S.sheet.t.notify || [];
+    if (nl2.indexOf(mins) < 0) nl2.push(mins);
+    nl2.sort(function (x, y) { return x - y; }); render();
+  }
   else if (a === 'promote') promoteSub(parseInt(v, 10));
   else if (a === 'delsub') { syncSheet(); S.sheet.t.subtasks.splice(parseInt(v, 10), 1); render(); }
   else if (a === 'gtoggle') {
