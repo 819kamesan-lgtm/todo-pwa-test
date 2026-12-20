@@ -60,7 +60,10 @@ function toggleDone(id) {
   var special = !!(t.repeat || t.repeatOf);
   t.done = !t.done; t.doneAt = t.done ? new Date().toISOString() : null; render();
   api('complete', { id: id, done: t.done, today: ymd(new Date()) }).then(function (j) {
-    if (special) return load(true);
+    if (special) return load(true).then(function () {
+      if (j.history && j.task) toast('完了しました。次は ' + fmtDue(j.task) + ' です');
+      else if (j.removed) toast('元に戻しました');
+    });
     Object.assign(t, j.task); render();
   }).catch(function (e) { toast('更新できませんでした: ' + e.message); load(true); });
 }
