@@ -23,7 +23,7 @@ function fmtMD(d) { return (d.getMonth() + 1) + '月' + d.getDate() + '日'; }
 function fmtMDW(d) { return fmtMD(d) + '(' + WD[d.getDay()] + ')'; }
 function hm(s) { return parseInt(s.slice(0, 2), 10) + ':' + s.slice(3, 5); }
 S.gcol = S.gcol || {};
-S.gsheet = null; S.sub = null; S.memForm = false; S.medit = null; S.meIcon = ''; S.meEmail = '';
+S.gsheet = null; S.sub = null; S.memForm = false; S.medit = null; S.meIcon = ''; S.meEmail = ''; S.bulk = null;
 
 function repText(r) {
   if (!r) return '';
@@ -127,6 +127,34 @@ function listView() {
   h += '<div class="foot"><button class="lnk c" data-u="nav" data-v="done">完了済みを表示（' + doneCount() + '件）</button></div>';
   return h;
 }
+function gAddRow(g) {
+  var h = '<div class="gadd"><input id="gadd-' + esc(g.id) + '" class="gaddin" type="text" placeholder="「' + esc(g.name) + '」に追加" enterkeyhint="done" autocomplete="off"><button class="plus sm" data-u="gadd" data-id="' + esc(g.id) + '" aria-label="追加">' + ic('plus', 22, 2.5) + '</button><button class="gpaste" data-u="gbulk" data-id="' + esc(g.id) + '">まとめて</button></div>';
+  if (S.bulk === g.id) h += '<div class="gbulk"><textarea id="gbulk-' + esc(g.id) + '" class="ta gaddin" rows="5" placeholder="1行に1つずつ、貼り付けまたは入力"></textarea><div class="hint ni">1行が1つのタスクになります。行頭の「・」や「-」は取り除きます。</div><button class="btn" data-u="gbulkadd" data-id="' + esc(g.id) + '" style="margin-top:10px">まとめて追加</button><button class="btn ghost" data-u="gbulkcancel" style="margin-top:8px">やめる</button></div>';
+  return h;
+}
+function addInGroup(titles, gid) {
+  var now = new Date().toISOString();
+  titles.forEach(function (title) {
+    var t = { id: uuid(), title: title, due: null, assignee: S.me.id, private: false, done: false, doneAt: null, createdAt: now, createdBy: S.me.id, repeat: null, groups: [gid], subtasks: [] };
+    S.tasks.push(t);
+    enqueue('upsert', { task: { id: t.id, title: title, assignee: S.me.id, private: false, groups: [gid] } }).catch(failOp('追加できませんでした'));
+  });
+  saveCache();
+}
+function gAddOne(gid) {
+  var inp = document.getElementById('gadd-' + gid); if (!inp) return;
+  var title = inp.value.trim().slice(0, 200); if (!title) return;
+  inp.value = ''; addInGroup([title], gid); render();
+  var n = document.getElementById('gadd-' + gid); if (n) n.focus();
+}
+function gBulkAdd(gid) {
+  var ta = document.getElementById('gbulk-' + gid); if (!ta) return;
+  var titles = ta.value.split(/\r?\n/).map(function (x) { return x.replace(/^\s*(?:[-*・•□☐]|\[\s?\]|\d+[.)．、])\s*/, '').trim().slice(0, 200); }).filter(Boolean).slice(0, 100);
+  if (!titles.length) { toast('追加する行がありません'); return; }
+  var g = grp(gid);
+  ta.value = ''; S.bulk = null; addInGroup(titles, gid); render();
+  toast(titles.length + '件を「' + (g ? g.name : '') + '」に追加しました');
+}
 function groupView() {
   var items = S.tasks.filter(function (t) { return !t.done && visible(t); }), h = headMain() + addBlock() + filterRow();
   S.groups.forEach(function (g) {
@@ -134,6 +162,7 @@ function groupView() {
     var col = !!S.gcol[g.id]; arr.sort(byDue);
     h += '<div class="gh"><button class="ghb" data-u="gcol" data-id="' + esc(g.id) + '" aria-expanded="' + !col + '"><i class="dot" style="background:' + GC[g.color] + '"></i><b>' + esc(g.name) + '</b><span class="cn">・ ' + arr.length + '</span></button>' +
       '<button class="gi" data-u="gedit" data-id="' + esc(g.id) + '" aria-label="グループを編集">' + ic('pen', 20) + '</button><button class="gi" data-u="gcol" data-id="' + esc(g.id) + '" aria-label="開閉">' + ic(col ? 'down' : 'up', 22) + '</button></div>';
+    if (!col && !S.sel) h += gAddRow(g);
     if (!col && arr.length) h += listU(arr, { gid: g.id });
   });
   var none = items.filter(function (t) { return !(t.groups || []).some(grp); });
@@ -529,6 +558,10 @@ function uact(a, id, v, b) {
     if (em && !/^[^\s@,;<>"']+@[^\s@,;<>"']+\.[^\s@,;<>"']+$/.test(em)) { toast('メールアドレスの形式を確認してください'); return; }
     enqueue('member_update', { id: S.medit, email: em, icon: S.meIcon || '' }).then(function () { S.medit = null; return load(true, true); }).then(function () { toast('保存しました'); }).catch(function (er) { toast('保存できませんでした: ' + er.message); });
   }
+  else if (a === 'gadd') gAddOne(id);
+  else if (a === 'gbulk') { S.bulk = S.bulk === id ? null : id; render(); var bt = document.getElementById('gbulk-' + id); if (bt) bt.focus(); }
+  else if (a === 'gbulkadd') gBulkAdd(id);
+  else if (a === 'gbulkcancel') { S.bulk = null; render(); }
   else if (a === 'logout') logout();
   else if (a === 'tokclose') { S.sheet = null; render(); }
   else if (!t) return;
@@ -658,7 +691,11 @@ document.addEventListener('change', function (e) {
 });
 document.addEventListener('keydown', function (e) {
   if (e.key === 'Enter' && e.target.id === 'ug-name') { e.preventDefault(); ugSave(); }
+  if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && e.target.id && e.target.id.indexOf('gadd-') === 0) { e.preventDefault(); gAddOne(e.target.id.slice(5)); }
 });
 render();
 
 (function(){var st=document.createElement('style');st.textContent='.ta{display:block;width:100%;min-height:96px;border:1px solid #CFCCC2;border-radius:12px;padding:10px 14px;font-size:16px;font-family:inherit;line-height:1.5;resize:vertical;background:#fff;color:#1F2328}.icg{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.ico{height:44px;border:1px solid #CFCCC2;border-radius:12px;background:#fff;font-size:22px;padding:0}.ico.auto{font-size:12px;color:#3E454C}.ico.on{border:2px solid #0F766E;background:#E6F3F1}.av2,.av3{overflow:hidden;line-height:1}.av2{font-size:15px}.av3{font-size:18px}.rmemo{font-size:13px;line-height:1.4;color:#3E454C;white-space:pre-wrap;word-break:break-word;margin-top:2px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}';document.head.appendChild(st);})();
+
+(function(){var _r=render;render=function(){var st={},fid=null;document.querySelectorAll('.gaddin').forEach(function(e){if(e.value)st[e.id]=e.value;});var a=document.activeElement;if(a&&a.classList&&a.classList.contains('gaddin'))fid=a.id;_r();Object.keys(st).forEach(function(k){var e=document.getElementById(k);if(e&&!e.value)e.value=st[k];});if(fid){var e2=document.getElementById(fid);if(e2)e2.focus();}};})();
+(function(){var st=document.createElement('style');st.textContent='.gadd{display:flex;gap:8px;align-items:center;padding:6px 16px 4px}.gadd input{flex:1;min-width:0;height:44px;border:1px solid #CFCCC2;border-radius:12px;padding:0 12px;font-size:16px;background:#fff;color:#1F2328}.gpaste{height:44px;border:1px solid #CFCCC2;border-radius:12px;background:#fff;padding:0 10px;font-size:13px;color:#0F766E;white-space:nowrap}.gbulk{padding:4px 16px 10px}';document.head.appendChild(st);})();
