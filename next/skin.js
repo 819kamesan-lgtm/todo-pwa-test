@@ -88,7 +88,8 @@
     var mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.setAttribute('content', P.bg);
   }
   if (mq && mq.addEventListener) mq.addEventListener('change', function () { if (T.mode === 'auto') applyTheme(); });
-  applyTheme();
+  
+  window.__skinReg = function (el) { reg.push({ el: el, orig: el.textContent }); applyTheme(); };applyTheme();
 
   function svg(p, s) { return '<svg width="' + (s || 24) + '" height="' + (s || 24) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>'; }
   var NI = {
