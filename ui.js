@@ -79,7 +79,7 @@ function rowU(t, o) {
   if (t.memo) meta += '<div class="rmemo">' + esc(t.memo) + '</div>';
   var chk = t.done ? '<span class="cc on">' + ic('check', 14, 3.5) + '</span>' : '<span class="cc"></span>';
   var right = o.showDone ? '<button class="undo" data-u="done" data-id="' + esc(t.id) + '">元に戻す</button>' :
-    '<span class="ra">' + (t.private ? '<span class="lk" aria-label="自分だけ">' + ic('lock', 16) + '</span>' : '') + (t.assignee ? '<span class="av2">' + esc(selfInitial(t.assignee)) + '</span>' : '') + '</span>';
+    '<span class="ra">' + ((S.nsort === 'manual' && !t.due && !t.done && !S.sel) ? '<span class="dh" data-id="' + esc(t.id) + '" role="button" aria-label="ドラッグで並べ替え">≡</span>' : '') + (t.private ? '<span class="lk" aria-label="自分だけ">' + ic('lock', 16) + '</span>' : '') + (t.assignee ? '<span class="av2">' + esc(selfInitial(t.assignee)) + '</span>' : '') + '</span>';
   var h = '<div class="tk"><div class="r" style="' + (o.showDone ? '' : barStyle(t)) + '"><button class="rc" data-u="done" data-id="' + esc(t.id) + '" aria-label="' + (t.done ? '未完了に戻す' : '完了にする') + '">' + chk + '</button>' +
     (o.showDone ? '<div class="rb">' : '<button class="rb" data-u="open" data-id="' + esc(t.id) + '">') + '<div class="rt">' + esc(t.title) + '</div>' + meta + (o.showDone ? '</div>' : '</button>') + right + '</div>';
   if (!o.showDone && !t.done) (t.subtasks || []).forEach(function (s) {
@@ -121,7 +121,7 @@ function listView() {
   var h = headMain() + addBlock() + filterRow(), any = false;
   names.forEach(function (n) {
     var arr = g[n[0]]; if (!arr.length) return; any = true; arr.sort(byDue);
-    h += secU(n[1] + ' ・ ' + arr.length, n[2]) + listU(arr, { hideToday: n[0] === 'today' });
+    h += secU(n[1] + ' ・ ' + arr.length, n[2]) + (n[0] === 'none' ? sortRow() : '') + listU(arr, { hideToday: n[0] === 'today' });
   });
   if (!any) h += '<div class="empty">タスクはありません。上の欄から追加できます。</div>';
   h += '<div class="foot"><button class="lnk c" data-u="nav" data-v="done">完了済みを表示（' + doneCount() + '件）</button></div>';
@@ -156,7 +156,7 @@ function gBulkAdd(gid) {
   toast(titles.length + '件を「' + (g ? g.name : '') + '」に追加しました');
 }
 function groupView() {
-  var items = S.tasks.filter(function (t) { return !t.done && visible(t); }), h = headMain() + addBlock() + filterRow();
+  var items = S.tasks.filter(function (t) { return !t.done && visible(t); }), h = headMain() + addBlock() + filterRow() + (items.some(function (t) { return !dueDate(t); }) ? sortRow() : '');
   S.groups.forEach(function (g) {
     var arr = items.filter(function (t) { return (t.groups || []).indexOf(g.id) >= 0; });
     var col = !!S.gcol[g.id]; arr.sort(byDue);
@@ -562,6 +562,7 @@ function uact(a, id, v, b) {
   else if (a === 'gbulk') { S.bulk = S.bulk === id ? null : id; render(); var bt = document.getElementById('gbulk-' + id); if (bt) bt.focus(); }
   else if (a === 'gbulkadd') gBulkAdd(id);
   else if (a === 'gbulkcancel') { S.bulk = null; render(); }
+  else if (a === 'nsort') { S.nsort = v; try { localStorage.setItem('todo_nsort', v); } catch (x) {} render(); }
   else if (a === 'logout') logout();
   else if (a === 'tokclose') { S.sheet = null; render(); }
   else if (!t) return;
@@ -699,3 +700,88 @@ render();
 
 (function(){var _r=render;render=function(){var st={},fid=null;document.querySelectorAll('.gaddin').forEach(function(e){if(e.value)st[e.id]=e.value;});var a=document.activeElement;if(a&&a.classList&&a.classList.contains('gaddin'))fid=a.id;_r();Object.keys(st).forEach(function(k){var e=document.getElementById(k);if(e&&!e.value)e.value=st[k];});if(fid){var e2=document.getElementById(fid);if(e2)e2.focus();}};})();
 (function(){var st=document.createElement('style');st.textContent='.gadd{display:flex;gap:8px;align-items:center;padding:6px 16px 4px}.gadd input{flex:1;min-width:0;height:44px;border:1px solid #CFCCC2;border-radius:12px;padding:0 12px;font-size:16px;background:#fff;color:#1F2328}.gpaste{height:44px;border:1px solid #CFCCC2;border-radius:12px;background:#fff;padding:0 10px;font-size:13px;color:#0F766E;white-space:nowrap}.gbulk{padding:4px 16px 10px}';document.head.appendChild(st);})();
+
+S.nsort = 'added';
+try { var _ns = localStorage.getItem('todo_nsort'); if (['added', 'new', 'name', 'manual'].indexOf(_ns) >= 0) S.nsort = _ns; } catch (e) {}
+function sortRow() {
+  return '<div class="fr"><span>並び順</span>' + [['added', '追加順'], ['new', '新しい順'], ['name', '名前順'], ['manual', '手動']].map(function (x) { return '<button class="pill' + (S.nsort === x[0] ? ' on' : '') + '" data-u="nsort" data-v="' + x[0] + '" aria-pressed="' + (S.nsort === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>';
+}
+function noDueCmp(a, b) {
+  var ca = a.createdAt || '', cb = b.createdAt || '', m = S.nsort;
+  if (m === 'new') return ca < cb ? 1 : ca > cb ? -1 : 0;
+  if (m === 'name') return String(a.title).localeCompare(String(b.title), 'ja') || (ca < cb ? -1 : ca > cb ? 1 : 0);
+  if (m === 'manual') {
+    var oa = typeof a.order === 'number', ob = typeof b.order === 'number';
+    if (oa && ob && a.order !== b.order) return a.order - b.order;
+    if (oa !== ob) return oa ? -1 : 1;
+  }
+  return ca < cb ? -1 : ca > cb ? 1 : 0;
+}
+(function () {
+  var _b = byDue;
+  byDue = function (a, b) { var d = _b(a, b); if (d !== 0) return d; if (dueDate(a) || dueDate(b)) return 0; return noDueCmp(a, b); };
+})();
+function taskPayload(t) {
+  return { id: t.id, title: t.title, due: t.due || null, assignee: t.assignee || null, private: !!t.private, repeat: t.repeat || null, groups: t.groups || [], subtasks: t.subtasks || [], notify: t.notify || [], notifyTo: t.notifyTo || 'assignee', memo: t.memo || '', order: t.order };
+}
+var _drag = null;
+function hasHandle(el) { return el.querySelector && el.querySelector('.dh'); }
+function dragRows() { return [].slice.call(_drag.ls.children).filter(hasHandle); }
+function dragIds(ls) { return [].slice.call(ls.children).filter(hasHandle).map(function (el) { return el.querySelector('.dh').getAttribute('data-id'); }); }
+document.addEventListener('pointerdown', function (e) {
+  var h = e.target.closest && e.target.closest('.dh'); if (!h || _drag || e.button > 0) return;
+  var row = h.closest('.tk'), ls = row && row.parentNode; if (!ls) return;
+  e.preventDefault();
+  _drag = { row: row, ls: ls, id: h.getAttribute('data-id'), pid: e.pointerId, startY: e.clientY, y: e.clientY, ids0: dragIds(ls).join(','), tm: null };
+  S.dragging = true; row.classList.add('dragging');
+  try { h.setPointerCapture(e.pointerId); } catch (x) {}
+  _drag.tm = setInterval(function () {
+    var d = _drag; if (!d) return;
+    var y0 = window.scrollY;
+    if (d.y < 80) window.scrollBy(0, -10); else if (d.y > window.innerHeight - 80) window.scrollBy(0, 10);
+    d.startY -= (window.scrollY - y0);
+    dragUpdate();
+  }, 16);
+  dragUpdate();
+});
+function dragUpdate() {
+  var d = _drag; if (!d) return;
+  d.row.style.transform = 'translateY(' + (d.y - d.startY) + 'px)';
+  for (var guard = 0; guard < 200; guard++) {
+    var rows = dragRows(), i = rows.indexOf(d.row), vr = d.row.getBoundingClientRect(), c = vr.top + vr.height / 2, moved = false;
+    var prev = rows[i - 1], next = rows[i + 1];
+    if (prev) { var pr = prev.getBoundingClientRect(); if (c < pr.top + pr.height / 2) { d.ls.insertBefore(d.row, prev); moved = true; } }
+    if (!moved && next) { var nr = next.getBoundingClientRect(); if (c > nr.top + nr.height / 2) { d.ls.insertBefore(d.row, next.nextSibling); moved = true; } }
+    if (!moved) break;
+    d.row.style.transform = 'none';
+    var nat = d.row.getBoundingClientRect().top;
+    d.startY = d.y - (vr.top - nat);
+    d.row.style.transform = 'translateY(' + (d.y - d.startY) + 'px)';
+  }
+}
+document.addEventListener('pointermove', function (e) { if (_drag && e.pointerId === _drag.pid) { _drag.y = e.clientY; dragUpdate(); } });
+function dragEnd(e) {
+  var d = _drag; if (!d || (e && e.pointerId !== d.pid)) return;
+  _drag = null; clearInterval(d.tm);
+  d.row.style.transform = ''; d.row.classList.remove('dragging'); S.dragging = false;
+  var ids = dragIds(d.ls);
+  if (e && e.type === 'pointerup' && ids.join(',') !== d.ids0) applyOrder(ids, d.id);
+  render();
+}
+document.addEventListener('pointerup', dragEnd);
+document.addEventListener('pointercancel', dragEnd);
+function pushOrder(t) { enqueue('upsert', { task: taskPayload(t) }).catch(failOp('並べ替えを保存できませんでした')); }
+function applyOrder(ids, mid) {
+  var i = ids.indexOf(mid), t = findTask(mid); if (!t || i < 0) return;
+  var P = i > 0 ? findTask(ids[i - 1]) : null, N = i < ids.length - 1 ? findTask(ids[i + 1]) : null;
+  var po = P && typeof P.order === 'number' ? P.order : null, no = N && typeof N.order === 'number' ? N.order : null, v = null;
+  if (P && N) { if (po !== null && no !== null) { if (no - po > 1e-6) v = (po + no) / 2; } else if (po !== null) v = po + 1; }
+  else if (P) { if (po !== null) v = po + 1; }
+  else if (N) { v = no !== null ? no - 1 : 1; }
+  else v = 1;
+  if (v !== null) { t.order = v; pushOrder(t); }
+  else ids.forEach(function (id, k) { var x = findTask(id); if (x && x.order !== k + 1) { x.order = k + 1; pushOrder(x); } });
+  saveCache();
+}
+(function () { var _r2 = render; render = function () { if (S.dragging) return; _r2(); }; })();
+(function(){var st=document.createElement('style');st.textContent='.dh{display:flex;align-items:center;justify-content:center;width:40px;height:44px;color:#5B636B;font-size:22px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}.tk.dragging{position:relative;z-index:5;box-shadow:0 6px 18px rgba(0,0,0,.22);background:#fff;opacity:.97}';document.head.appendChild(st);})();
