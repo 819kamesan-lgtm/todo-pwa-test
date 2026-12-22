@@ -1,0 +1,94 @@
+/* skin.js : 案Bの見た目（下ナビ・カード・緑）。ui.js の後に読み込み、表示だけを上書きする */
+(function () {
+  var MAP = { '#0F766E': '#1E7F46', '#F7F6F2': '#F1F4EF', '#E1F0ED': '#E3F1E8', '#0B4F4A': '#14532D', '#E6F2EF': '#E3F1E8', '#E6F3F1': '#E3F1E8', '#E8E6DE': '#E2E8E0', '#E4E2DA': '#E1E7DF', '#EFEDE6': '#EAEFE8', '#EEECE4': '#EAEFE8', '#CFCCC2': '#C9D3C8' };
+  Array.prototype.forEach.call(document.querySelectorAll('style'), function (s) {
+    var t = s.textContent;
+    Object.keys(MAP).forEach(function (k) { t = t.split(k).join(MAP[k]); });
+    s.textContent = t;
+  });
+  var st = document.createElement('style');
+  st.textContent =
+    '#app{padding-bottom:calc(84px + env(safe-area-inset-bottom))}' +
+    '.sg3{display:none}' +
+    '.hi button[data-u=nav]{display:none}' +
+    '.hd{padding:20px 12px 6px 20px}.hd h1{font-size:26px}' +
+    '.ls{margin:0 16px;border:0;border-radius:16px;overflow:hidden;box-shadow:0 1px 2px rgba(30,60,40,.08)}' +
+    '.ls.pv{margin:0 16px}' +
+    '.sc2{padding:18px 20px 8px}' +
+    '.gh{padding:14px 8px 6px 20px}' +
+    '.foot{padding:16px}' +
+    '.addw{padding:10px 16px 0}' +
+    '.addr input{border-radius:14px;border-color:#D5DED3}' +
+    '.plus{border-radius:14px}' +
+    '.pill{border-radius:22px}' +
+    '.tk{border-bottom-color:#EAEFE8}' +
+    '.card{border-radius:16px;border:0;box-shadow:0 1px 2px rgba(30,60,40,.08)}' +
+    '.bnav{position:fixed;left:0;right:0;bottom:0;max-width:520px;margin:0 auto;display:flex;background:#fff;border-top:1px solid #E1E7DF;padding-bottom:env(safe-area-inset-bottom);z-index:40}' +
+    '.bnav button{flex:1;height:60px;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:#6B7570;padding:0}' +
+    '.bnav button.on{color:#1E7F46;font-weight:700}' +
+    '.bnav svg{display:block}' +
+    '.mnu{margin:12px 16px 0;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 2px rgba(30,60,40,.08)}' +
+    '.mnu button{display:flex;align-items:center;gap:14px;width:100%;min-height:60px;padding:0 16px;border:0;border-top:1px solid #EAEFE8;background:transparent;font-size:16px;text-align:left;color:#1F2328}' +
+    '.mnu button:first-child{border-top:0}' +
+    '.mnu button span.s{flex:1}' +
+    '.mnu button.red{color:#B42318}' +
+    '.mnu .mic{color:#1E7F46;display:flex}' +
+    '.mnu .chv{color:#8A929A;display:flex}';
+  document.head.appendChild(st);
+
+  function svg(p, s) { return '<svg width="' + (s || 24) + '" height="' + (s || 24) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>'; }
+  var NI = {
+    cal: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l.8.8L6.4 5M4 12l.8.8 1.6-1.8M4 18l.8.8 1.6-1.8"/>',
+    group: '<rect x="3.5" y="4" width="7" height="7" rx="2"/><rect x="13.5" y="4" width="7" height="7" rx="2"/><rect x="3.5" y="14" width="7" height="7" rx="2"/><rect x="13.5" y="14" width="7" height="7" rx="2"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    done: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',
+    people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 010 6.8M18 14.8c2 .6 3.2 2.3 3.5 5.2"/>',
+    out: '<path d="M10 4H6a2 2 0 00-2 2v12a2 2 0 002 2h4M15 8l4 4-4 4M19 12H9"/>',
+    chev: '<path d="M9 5l7 7-7 7"/>'
+  };
+  var TITLE = { list: 'リスト', group: 'グループ', cal: 'カレンダー' };
+
+  var _hm = headMain;
+  headMain = function () {
+    var h = _hm();
+    return h.replace('<h1>タスク</h1>', '<h1>' + (TITLE[S.view] || 'タスク') + '</h1>');
+  };
+
+  var _mv = membersView;
+  membersView = function () {
+    if (S.msub) return _mv();
+    var h = '<div class="hd"><h1>メニュー</h1></div><div class="mnu">' +
+      '<button data-u="nav" data-v="done"><span class="mic">' + svg(NI.done) + '</span><span class="s">完了済みのタスク</span><span class="chv">' + svg(NI.chev, 18) + '</span></button>' +
+      '<button data-u="msub"><span class="mic">' + svg(NI.people) + '</span><span class="s">家族と共有</span><span class="chv">' + svg(NI.chev, 18) + '</span></button></div>' +
+      '<div class="mnu"><button class="red" data-u="logout"><span class="mic" style="color:#B42318">' + svg(NI.out) + '</span><span class="s">この端末からログアウト</span></button></div>';
+    return h;
+  };
+
+  var _ua = uact;
+  uact = function (a, id, v, b) {
+    if (a === 'msub') { S.msub = true; S.view = 'members'; window.scrollTo(0, 0); render(); return; }
+    if (a === 'nav' || a === 'tab') S.msub = false;
+    if (a === 'navm') { S.msub = false; S.medit = null; S.sel = null; S.gpick = false; S.view = 'members'; window.scrollTo(0, 0); render(); return; }
+    return _ua(a, id, v, b);
+  };
+
+  function navHtml() {
+    var cur = S.view === 'members' || S.view === 'done' ? 'menu' : S.view;
+    var items = [['cal', 'カレンダー', 'tab'], ['list', 'リスト', 'tab'], ['group', 'グループ', 'tab'], ['menu', 'メニュー', 'navm']];
+    return '<nav class="bnav" aria-label="メイン">' + items.map(function (x) {
+      var act = x[0] === 'menu' ? 'navm' : 'tab';
+      return '<button data-u="' + act + '" data-v="' + x[0] + '"' + (cur === x[0] ? ' class="on" aria-current="page"' : '') + '>' + svg(NI[x[0]]) + '<span>' + x[1] + '</span></button>';
+    }).join('') + '</nav>';
+  }
+  var _rd = render;
+  render = function () {
+    _rd();
+    var app = document.getElementById('app');
+    if (!app || !S.me) return;
+    if (S.sheet || S.gsheet || S.sel) return;
+    app.insertAdjacentHTML('beforeend', navHtml());
+  };
+  document.querySelector('meta[name=theme-color]').setAttribute('content', '#F1F4EF');
+  render();
+})();
