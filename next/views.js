@@ -8,6 +8,8 @@
     '.chp .pill{flex:none;white-space:nowrap;height:40px}' +
     '.csec{margin:12px 16px 0;background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 1px 2px rgba(30,60,40,.08)}' +
     '.csec .ls{margin:0;border-radius:0;box-shadow:none}' +
+    /* グループ名・見出しは、下にスクロールしても画面上部に残す（overflow:hiddenだとstickyが効かないため clip にする。カレンダー画面は対象外） */
+    '#app:not(:has(.ccard)) .csec{overflow:visible;overflow:clip}#app:not(:has(.ccard)) .csec>.cst{position:sticky;top:0;z-index:5;background:#fff;border-radius:18px 18px 0 0}' +
     '.cst{display:flex;align-items:center;gap:8px;padding:14px 16px 8px;font-size:14px;font-weight:700}' +
     '.cst small{font-weight:400;color:#5B636B;font-size:13px}' +
     '.cst.red{color:#B42318}' +
