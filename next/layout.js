@@ -27,3 +27,10 @@ var st=document.createElement('style');
 st.textContent='.csec .gpaste{display:inline-flex;align-items:center;justify-content:center;height:42px;border:0;border-radius:22px;background:#EAEFE8;color:#0F766E;font-size:13px;font-weight:700;padding:0 12px;white-space:nowrap}.csec .gbulk{padding:0 12px 12px}';
 document.head.appendChild(st);window.__skinReg&&window.__skinReg(st);
 })();
+(function(){
+var _u=uact;
+uact=function(a,id,v,b){
+  if(a==='tab'&&v==='cal'&&S.cal){var t=ymd(new Date());S.cal.sel=t;S.cal.anchor=t;S.cal.span=45;var r=_u(a,id,v,b);window.scrollTo(0,0);return r}
+  return _u(a,id,v,b)
+};
+})();
