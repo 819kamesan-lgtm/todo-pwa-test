@@ -34,6 +34,10 @@ function ym(d){return d.slice(0,7);}
 var _r=render;
 render=function(){
   var r=_r.apply(this,arguments);
+  try{   // 下ナビの並びを リスト・グループ・カレンダー・メニュー の順にする
+    var nv=document.querySelector('.bnav'),bc=nv&&nv.querySelector('[data-v=cal]'),bg=nv&&nv.querySelector('[data-v=group]');
+    if(bc&&bg&&bg.nextElementSibling!==bc)bg.after(bc);
+  }catch(e){}
   try{
     if(S.view==='cal'&&S.cal&&S.cal.mode==='month'){
       var cur=ym(S.cal.anchor);
@@ -51,4 +55,6 @@ render=function(){
   }catch(e){}
   return r;
 };
+// --- アプリを開いたとき最初に出す画面をカレンダーにする ---
+if(S.view==='list'){S.view='cal';try{if(S.me)render();}catch(e){}}
 })();
