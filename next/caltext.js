@@ -60,7 +60,7 @@ st.textContent=
 '.ccard .cdy .dts{display:flex;flex-direction:column;gap:2px;height:auto;margin-top:0;align-items:stretch;justify-content:flex-start;overflow:visible;min-width:0}'+
 '.cdy.dim .dts{opacity:.55}'+
 '.ctc{display:flex;align-items:center;height:13px;border-radius:3px;background:rgba(127,127,127,.16);overflow:hidden;white-space:nowrap;font-size:9px;line-height:13px;min-width:0}'+
-'.ctc i{width:3px;align-self:stretch;background:var(--c);flex:none;margin-right:2px}'+
+'.ctc i{display:block;width:3px;height:13px;align-self:flex-start;background:var(--c);flex:none;margin-right:2px;border-radius:0}'+
 '.ctc span{overflow:hidden}'+
 '.ctb{display:block;height:13px;margin:0 -1px;background:color-mix(in srgb,var(--c) 20%,transparent);font-size:9px;line-height:13px;font-weight:700;position:relative}'+
 '.ctb.f{margin-left:0;border-radius:3px 0 0 3px}.ctb.l{margin-right:0;border-radius:0 3px 3px 0}.ctb.f.l{border-radius:3px;overflow:hidden}'+
